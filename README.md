@@ -1,0 +1,224 @@
+# ProsperoFront
+
+One place for all your emulators on a jailbroken PlayStation 5: pick a console, pick a game, and it starts in the right
+emulator. When you leave the game you are back in the list, on the same game.
+
+![The systems screen](docs/systems.jpg)
+![A list of games](docs/games.jpg)
+
+- one screen for each console, with a real photograph of it
+- box art, screenshots and descriptions, found by the name of the ROM or by the serial number of the disc
+- filters by region, edition, disc, maker, year and more; search; favourites; recently played
+- shows only the systems you have games for
+- new emulators are added with a text file, without building anything
+- in English and Italian, following the console's language
+
+> **ProsperoFront includes no emulators, games, ROMs or BIOS files, and downloads none.** The emulators are separate apps
+> by their own authors. Use only software you have the right to use.
+
+## Contents
+
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Supported emulators and folders](#supported-emulators-and-folders)
+- [Setting up PlayStation 2](#setting-up-playstation-2)
+- [Controls](#controls)
+- [Pictures](#pictures)
+- [Adding an emulator](#adding-an-emulator)
+- [Troubleshooting](#troubleshooting)
+- [Building from source](#building-from-source)
+- [Licence and credits](#licence-and-credits)
+
+## Requirements
+
+- A jailbroken PS5 that can start homebrew apps (title folders), with an ELF loader on port 9020 or 9021. Developed and
+  tested on **firmware 11.40** with [OnionHEN](https://github.com/aydencharles/onionHEN).
+- At least one of the emulators below, installed and working on its own.
+- Your own games.
+
+## Installation
+
+1. Download `ProsperoFront-v1.0.0.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
+   `PPSA99290`.
+2. Copy the whole folder to where your jailbreak looks for apps, for example `/data/homebrew/PPSA99290`.
+3. Install the emulators you want, each following its own instructions, and **start each one once** to check that it works.
+4. Copy your games to the folders in the table below.
+5. Start the jailbreak, let it mount the app (ShadowMountPlus or your usual tool) and open **ProsperoFront**.
+
+At start the app sends a small service, `service.elf`, to the console's ELF loader. The service lets the app see your
+folders, starts the emulators and brings the frontend back after a game. It listens only to the console itself
+(127.0.0.1, port 9147) and ends when the console is switched off.
+
+To update, replace the `PPSA99290` folder. Favourites, settings and pictures are in `/data/prosperofront`.
+
+## Supported emulators and folders
+
+| Emulator | Title ID | Systems | Folders of the games |
+| --- | --- | --- | --- |
+| [ProsperoArcade](../../../ProsperoArcade) (MAME) | PPSA99289 | Arcade, Neo Geo, Capcom CPS, NAOMI, handhelds, consoles and computers | `/data/mame/roms`, `/data/roms`, `/mnt/usbN/mame/roms`, `/mnt/usbN/roms` |
+| [FBNeo](https://github.com/MisterTemaki/fbneo-ps5) | PPSA99924 | Arcade | `/data/fbneo/roms` |
+| [PS5SX2](https://github.com/Swordpdf/PS5SX2) | PPSA99203 | PlayStation 2 | `/data/PCSX2/games` |
+| [Genesis Plus GX](https://github.com/MisterTemaki/genplusgxPS5) | PPSA99921 | Mega Drive / Genesis, Sega CD, Master System, Game Gear, SG-1000 | `/data/genplus/roms/<system>` |
+| [Snes9x](https://github.com/MisterTemaki/snes9xPS5) | PPSA99922 | Super Nintendo | `/data/snes9x/roms` |
+| [FCEUmm](https://github.com/MisterTemaki/fceummPS5) | PPSA99013 | NES, Famicom Disk System | `/data/fceumm/roms/<system>` |
+| [Beetle PCE](https://github.com/MisterTemaki/beetlepcePS5) | PPSA99925 | PC Engine, SuperGrafx, PC Engine CD | `/data/pce/roms/<system>` |
+| [Stella](https://github.com/MisterTemaki/stellaPS5) | PPSA99927 | Atari 2600, 5200, 7800, Lynx | `/data/stella/roms/<system>` |
+
+- The same folders work on USB drives, for example `/mnt/usb0/genplus/roms/MegaDrive` (`usb0` to `usb8`).
+- A folder with the name of the system in `/data/roms` works too, for example `/data/roms/SNES`.
+- The names accepted for each system are the `folders` lines of the files in [emulators/](emulators).
+- A system without games is not shown. It appears by itself at the next start, or with **OPTIONS → Look for games
+  again**.
+
+## Setting up PlayStation 2
+
+[PS5SX2](https://github.com/Swordpdf/PS5SX2) needs its own set-up first; follow its instructions. In short:
+
+1. Install PS5SX2 and the helper it asks for, and put a PS2 BIOS dumped from your own console in `/data/PCSX2/bios`.
+2. Put the games in `/data/PCSX2/games` or on a USB drive in `PCSX2/games`, `PS5SX2/games` or `games`. Formats: `.iso`,
+   `.chd`, `.cso`, `.zso`.
+3. Start one game from PS5SX2 itself. When that works, start it from ProsperoFront.
+
+Covers are found by the serial number read from the disc image, so the name of the file does not matter.
+
+PS5SX2 has its own way out of a game: it goes back to its own shelf. To return to ProsperoFront, close PS5SX2 from the
+menu of the PS button.
+
+## Controls
+
+| Button | Systems | Games |
+| --- | --- | --- |
+| Cross | open the system | start the game |
+| Left / right | change system | left: filters |
+| L1 / R1 | five systems at a time | one page |
+| L2 / R2 | five systems at a time | previous / next letter |
+| Triangle | search all games | search this list |
+| Square | | next picture |
+| OPTIONS | options | add to or remove from the favourites |
+| Circle | quit | back to the systems |
+
+How to leave a game depends on the emulator. In ProsperoArcade it is OPTIONS + touchpad click.
+
+## Pictures
+
+They are downloaded for the selected game only, and kept in `/data/prosperofront/media`. Downloads can be turned off in
+OPTIONS. Only the name of the ROM or the serial number of the disc is sent, to
+[ArcadeDB](https://adb.arcadeitalia.net), [libretro-thumbnails](https://github.com/libretro-thumbnails) and
+[ps2-covers](https://github.com/xlenore/ps2-covers).
+
+Your own pictures always come first:
+
+| What | Where |
+| --- | --- |
+| Covers | `/data/prosperofront/media/<system id>/box/<name of the game's file>.png` (or `snap`, `title`) |
+| Backgrounds | `/data/prosperofront/backgrounds/<system id>.jpg` or `.png`, best at 1920x1080 |
+
+The system id is the `id` in the emulator's file, for example `megadrive`.
+
+## Adding an emulator
+
+Write a text file in `/data/prosperofront/emulators/`, for example `mine.ini`, and start the app again. A file with the
+same emulator `id` as one of the built-in ones replaces it.
+
+```ini
+[emulator]
+id       = mine
+name     = My emulator
+title_id = PPSA12345
+argument = {path}
+folders  = /data/mine/roms; /mnt/usb*/mine/roms
+
+[system]
+id         = n64
+name       = Nintendo 64
+label      = N64
+maker      = Nintendo
+year       = 1996
+color      = #40c060
+folders    = N64; Nintendo 64
+extensions = z64 n64 v64
+thumbnails = Nintendo_-_Nintendo_64
+```
+
+The emulator has to start a game by itself: either it takes the path of the game as an argument, or it reads it from a
+file. One that only has its own menu cannot be started on a game.
+
+**`[emulator]`**
+
+| Key | Meaning |
+| --- | --- |
+| `id`, `name` | a short name of your choice, and the name on the screen |
+| `title_id` | the app to start |
+| `argument` | what the app is started with; one line for each argument. `{path}` is the whole path of the game, `{rom}` and `{name}` its name without extension |
+| `launch_file` | instead of an argument: file to write the path of the game in, before starting. With more than one, separated by `;`, the first whose folder exists is used |
+| `restarts` | 1 if the emulator closes and opens itself again while it is in use |
+| `folders` | folders searched with everything in them, separated by `;`. `/mnt/usb*` stands for every USB drive; `/.` at the end leaves out the subfolders |
+| `shared` | folders of which only the subfolders named after a system are searched |
+
+**`[system]`**, once for each system of the emulator
+
+| Key | Meaning |
+| --- | --- |
+| `id`, `name`, `label`, `maker`, `year`, `color` | what the screen shows |
+| `folders` | names of the folder of this system, separated by `;` |
+| `extensions` | types of file, separated by spaces |
+| `thumbnails` | name of a [libretro-thumbnails](https://github.com/libretro-thumbnails) repository, for the pictures |
+| `serial_covers` | `https://` address of covers by disc serial number, with `{serial}` in it |
+| `covers` | folders that already have covers |
+| `background` | background to use, if not the one named after the `id` |
+| `handheld` | 1 to keep the original proportions of the pictures |
+| `order` | place among the systems |
+
+## Troubleshooting
+
+**No systems are shown.** No games were found. Check the folders above, then use OPTIONS → Look for games again.
+
+**OPTIONS → Information says the service is missing.** The jailbreak was not running when the app started: start it, then
+open the app again. If it goes on, add the title to `/data/OnionHEN/config.ini`, after the ones already there:
+
+```ini
+[app_jailbreak]
+exact_title_ids=ITEM00001,NPXS39041,PKGI13337,PKGI12345,TOOL00001,PPSA99289,PPSA99290
+```
+
+The folders are then visible even without the service, but the frontend does not come back after a game.
+
+**The emulator opens, but not the game.** Start the same game from the emulator itself. If it does not start there either,
+the problem is the game or the emulator's set-up.
+
+**No pictures.** The console needs an internet connection and the right date and time. Names close to the No-Intro and
+Redump ones are found most often.
+
+**Anything else.** The log is `/data/prosperofront/log.txt`: attach it when you open an issue here. Problems inside a game
+belong to the emulator's own project.
+
+## Building from source
+
+Linux is needed; WSL works. ProsperoFront shares code and tools with ProsperoArcade, which is a submodule.
+
+```bash
+sudo apt-get install clang-18 lld-18 llvm-18 make python3 git wget unzip zlib1g-dev
+git clone --recurse-submodules https://github.com/SlopRviju/ProsperoFront.git
+cd ProsperoFront
+QUICK=1 bash ProsperoArcade/tools/build.sh    # once: SDK, tools and libraries, with a tiny MAME
+bash tools/build_frontend.sh                  # the app, in dist/PPSA99290
+```
+
+`bash tools/test_frontend.sh <folder>` runs the tests on a PC with made-up console folders, and leaves pictures of the
+screens in the folder you name. `python3 tools/make_backgrounds.py <Edge or Chrome>` makes the backgrounds again.
+
+| Path | |
+| --- | --- |
+| `src/` | the app |
+| `service/` | the service that starts the emulators |
+| `emulators/` | the emulators it knows |
+| `photos/`, `backgrounds/` | photographs of the consoles, and the backgrounds made from them |
+| `test/`, `tools/` | tests, build scripts |
+
+## Licence and credits
+
+The sources are BSD-3-Clause. The compiled app also contains GPL-3.0-or-later code, so **the released builds are under
+[GPL-3.0-or-later](LICENSE)**. There is no warranty.
+
+- [THIRD_PARTY.md](THIRD_PARTY.md): libraries, tools, services and emulators, with versions and licences
+- [CREDITS.txt](CREDITS.txt): the photographers, from Wikimedia Commons, and the licence of each picture

@@ -1,0 +1,4 @@
+/dist/
+/ProsperoArcade/dist/
+*.log
+__pycache__/

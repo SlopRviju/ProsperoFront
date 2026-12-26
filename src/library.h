@@ -1,0 +1,107 @@
+// license:BSD-3-Clause
+//============================================================
+//
+//  library.h - emulators, the systems they play and the games
+//
+//  Emulators are described by text files (emulators/*.ini and
+//  <home>/emulators/*.ini), so that one can be added without
+//  building anything.  README.md explains what they hold.
+//
+//============================================================
+#ifndef PROSPEROFRONT_LIBRARY_H
+#define PROSPEROFRONT_LIBRARY_H
+
+#pragma once
+
+#include "ps5ui.h"
+
+#include <atomic>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+
+struct emulator_info
+{
+	enum class list { FILES, MAME, ROMSETS };
+
+	std::string id;
+	std::string name;
+	std::string title;                  // the title ID it is installed with
+	std::vector<std::string> arguments; // {path}, {rom} and {name} are the game's
+	std::vector<std::string> notes;     // or a file with the game's path: the first whose folder is there
+	bool restarts = false;              // it closes and starts again by itself
+	list kind = list::FILES;
+	std::vector<std::string> folders;   // its own: everything in them is looked at
+	std::vector<std::string> shared;    // only their folders named after a system
+	std::vector<std::string> ignore;    // ROM sets that are no game
+	bool installed = false;
+};
+
+struct system_info
+{
+	unsigned emulator = 0;
+	std::string id;
+	std::string name;
+	std::string label;                  // a short name
+	std::string maker;
+	std::string year;
+	std::string background;
+	std::uint32_t color = 0;
+	std::vector<std::string> folders;   // names a folder of its games can have
+	std::vector<std::string> extensions;
+	std::vector<std::pair<std::string, std::vector<std::string> > > match; // which of MAME's
+	std::string thumbnails;             // libretro-thumbnails' repository
+	std::vector<std::string> covers;    // folders with covers of its emulator
+	std::string serial_covers;          // an address with {serial}, for discs that have one
+	bool handheld = false;
+	bool optional = false;              // not shown without games
+	int order = 100;
+};
+
+struct library_game
+{
+	front_game game;
+	unsigned emulator = 0;
+	int system = -1;                    // -1 when it is one of MAME's: ask belongs()
+	std::string path;
+};
+
+struct library
+{
+	std::vector<emulator_info> emulators;
+	std::vector<system_info> systems;
+	std::vector<library_game> games;
+	std::vector<std::string> problems;  // with the definition files
+
+	bool belongs(library_game const &game, system_info const &system) const;
+
+	// where games of a system are looked for, as worth reading
+	std::vector<std::string> where(system_info const &system) const;
+};
+
+
+// adds what a definition file says; what is wrong with it goes in [problems]
+void read_definition(library &out, std::string_view text, std::string const &name);
+
+// sorts the systems and tells which emulators are on the console
+void finish_definitions(library &out);
+
+// finds the games; [mame] is the list tools/make_games.py writes
+void find_games(library &out, std::string_view mame, bool italian, std::atomic<bool> const &stop);
+
+// "Sonic (USA) (Rev A) [h1]" taken apart
+struct game_name
+{
+	std::string title;
+	std::string region;
+	std::string edition;
+};
+game_name parse_name(std::string_view stem, bool italian);
+
+// the arguments to start a game with
+std::vector<std::string> launch_arguments(emulator_info const &emulator, library_game const &game);
+
+#endif // PROSPEROFRONT_LIBRARY_H

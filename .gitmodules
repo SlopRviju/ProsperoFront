@@ -1,0 +1,3 @@
+[submodule "ProsperoArcade"]
+	path = ProsperoArcade
+	url = ../ProsperoArcade.git
