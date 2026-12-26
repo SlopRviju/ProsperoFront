@@ -5,13 +5,15 @@
 //
 //  Decoded away from the screen and only when wanted: the one
 //  shown and its neighbours.  <home>/backgrounds/<name>.png or
-//  .jpg takes the place of the one that comes with the title.
+//  .jpg comes first, then the theme's, then the title's own.
 //
 //============================================================
 #ifndef PROSPEROFRONT_SCENES_H
 #define PROSPEROFRONT_SCENES_H
 
 #pragma once
+
+#include "themes.h"
 
 #include "ps5ui.h"
 
@@ -31,6 +33,9 @@ public:
 	scenes(std::string home, std::map<std::string, std::string> files);
 	~scenes();
 
+	// all of them again
+	void set_theme(std::shared_ptr<theme const> look);
+
 	// nothing until it is ready
 	std::shared_ptr<front_image const> get(std::string const &name);
 	bool ready(std::string const &name);    // or known not to exist
@@ -45,7 +50,7 @@ private:
 	};
 
 	void run();
-	std::shared_ptr<front_image const> load(std::string const &name) const;
+	std::shared_ptr<front_image const> load(std::string const &name, theme const &look) const;
 
 	std::string const m_home;
 	std::map<std::string, std::string> const m_files;
@@ -53,6 +58,7 @@ private:
 	std::condition_variable m_wake;
 	std::map<std::string, entry> m_entries;
 	std::deque<std::string> m_wanted;
+	std::shared_ptr<theme const> m_theme = std::make_shared<theme>();
 	bool m_stop = false;
 	std::thread m_thread;
 };

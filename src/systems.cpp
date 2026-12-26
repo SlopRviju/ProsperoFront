@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <tuple>
 #include <utility>
 
 using namespace front_draw;
@@ -64,6 +65,7 @@ void systems_ui::show_message(std::string title, std::string text)
 {
 	m_message_title = std::move(title);
 	m_message = std::move(text);
+	m_pages.clear();
 	m_mode = mode::MESSAGE;
 }
 
@@ -138,6 +140,7 @@ systems_ui::action systems_ui::update(unsigned held, std::uint64_t now)
 			{
 				if (!setting)
 					m_mode = mode::SYSTEMS;
+				m_direction = (pressed & front_ui::LEFT) ? -1 : 1;
 				result = action::OPTION;
 			}
 		}
@@ -151,8 +154,15 @@ systems_ui::action systems_ui::update(unsigned held, std::uint64_t now)
 		break;
 
 	case mode::MESSAGE:
-		if (pressed & (front_ui::CROSS | front_ui::CIRCLE | front_ui::SQUARE | front_ui::TRIANGLE))
+		if (!(pressed & (front_ui::CROSS | front_ui::CIRCLE | front_ui::SQUARE | front_ui::TRIANGLE)))
+			break;
+		if (m_pages.empty() || (pressed & front_ui::CIRCLE))
 			m_mode = mode::SYSTEMS;
+		else
+		{
+			std::tie(m_message_title, m_message) = std::move(m_pages.front());
+			m_pages.erase(m_pages.begin());
+		}
 		break;
 	}
 	return result;
@@ -167,6 +177,14 @@ std::uint32_t systems_ui::accent() const
 {
 	std::uint64_t const age = m_now - m_faded_at;
 	return (age >= FADE_TIME) ? m_color : mix(m_color_from, m_color, unsigned(age * 256 / FADE_TIME));
+}
+
+
+// everything again: the skin has changed
+void systems_ui::repaint()
+{
+	m_shown.clear();
+	m_current.reset();
 }
 
 
@@ -190,7 +208,7 @@ void systems_ui::draw_scene(std::uint32_t *frame, int width, int height)
 		m_faded_at = m_now;
 		m_painted = false;
 	}
-	std::uint32_t const color = (tile && tile->color) ? tile->color : rgb(0x8fb6ff);
+	std::uint32_t const color = skin.accent ? skin.accent : (tile && tile->color) ? tile->color : rgb(0x8fb6ff);
 	if (color != m_color)
 	{
 		m_color_from = fresh ? color : accent();
@@ -200,7 +218,7 @@ void systems_ui::draw_scene(std::uint32_t *frame, int width, int height)
 	}
 
 	if (fresh)
-		m_shown.assign(size, rgb(0x0a0a12));
+		m_shown.assign(size, mix(rgb(0x0a0a12), skin.shade, (skin.shade == rgb(0)) ? 0 : 256));
 	if (m_current && !m_painted)
 	{
 		std::uint64_t const age = m_now - m_faded_at;
@@ -238,16 +256,16 @@ void systems_ui::draw_scene(std::uint32_t *frame, int width, int height)
 void systems_ui::draw_nothing(canvas &out) const
 {
 	float y = 318;
-	out.text(face::BOLD, 84, 96, y, m_searching ? say("Looking for games...", "Cerco i giochi...") : say("No games found", "Nessun gioco trovato"), WHITE);
+	out.text(face::BOLD, 84, 96, y, m_searching ? say("Looking for games...", "Cerco i giochi...") : say("No games found", "Nessun gioco trovato"), skin.text);
 	if (m_searching)
 		return;
 	y += 92;
-	out.text(face::REGULAR, 34, 98, y, say("Copy them here, then OPTIONS, Look for games again:", "Copiali qui, poi OPTIONS, Cerca di nuovo i giochi:"), SOFT);
+	out.text(face::REGULAR, 34, 98, y, say("Copy them here, then OPTIONS, Look for games again:", "Copiali qui, poi OPTIONS, Cerca di nuovo i giochi:"), skin.soft);
 	y += 14;
 	for (std::size_t i = 0; (i < m_folders.size()) && (i < 9); i++)
 	{
 		y += 46;
-		out.text(face::REGULAR, 30, 98, y, out.fit(face::REGULAR, 30, m_folders[i], 1500), WHITE, 225);
+		out.text(face::REGULAR, 30, 98, y, out.fit(face::REGULAR, 30, m_folders[i], 1500), skin.text, 225);
 	}
 }
 
@@ -272,24 +290,24 @@ void systems_ui::draw_name(canvas &out) const
 	out.dots(x + 4, y - 86, 4, upper(tile->details), color, alpha);
 	for (std::string const &line : lines)
 	{
-		out.text(face::BOLD, 104, x + 3, y + 4, line, 0xff000000U, alpha / 2);
-		out.text(face::BOLD, 104, x, y, line, WHITE, alpha);
+		out.text(face::BOLD, 104, x + 3, y + 4, line, skin.shade, alpha / 2);
+		out.text(face::BOLD, 104, x, y, line, skin.text, alpha);
 		y += 106;
 	}
 	y += 2;
 	if (m_searching)
 	{
-		out.text(face::REGULAR, 40, x + 2, y, say("Looking for games...", "Cerco i giochi..."), SOFT, alpha);
+		out.text(face::REGULAR, 40, x + 2, y, say("Looking for games...", "Cerco i giochi..."), skin.soft, alpha);
 		return;
 	}
 	if (tile->games)
 	{
 		std::string const count = with_dots(tile->games, say(",", "."));
 		float const end = out.text(face::BOLD, 46, x + 2, y, count, color, alpha);
-		out.text(face::REGULAR, 40, end + 14, y, (tile->games == 1) ? say("game", "gioco") : say("games", "giochi"), SOFT, alpha);
+		out.text(face::REGULAR, 40, end + 14, y, (tile->games == 1) ? say("game", "gioco") : say("games", "giochi"), skin.soft, alpha);
 	}
 	else
-		out.text(face::REGULAR, 40, x + 2, y, say("No games yet", "Nessun gioco"), SOFT, alpha);
+		out.text(face::REGULAR, 40, x + 2, y, say("No games yet", "Nessun gioco"), skin.soft, alpha);
 
 	y += 74;
 	float chip_x = x;
@@ -302,9 +320,9 @@ void systems_ui::draw_name(canvas &out) const
 				chip_x += w + 12;
 			};
 	if (!tile->emulator.empty())
-		chip(tile->emulator, WHITE, 40, WHITE);
+		chip(tile->emulator, skin.text, 40, skin.text);
 	if (!tile->installed)
-		chip(say("Emulator not found on the console", "Emulatore non trovato sulla console"), YELLOW, 256, INK);
+		chip(say("Emulator not found on the console", "Emulatore non trovato sulla console"), skin.star, 256, skin.ink);
 }
 
 
@@ -329,6 +347,7 @@ void systems_ui::draw_tiles(canvas &out) const
 			if ((x + w < 0) || (x > 2 * middle))
 				continue;
 			bool const lit = i == m_selected;
+			std::uint32_t const line = skin.accent ? skin.accent : tile.color ? tile.color : skin.text;
 			if (lit)
 			{
 				out.glow(x, y, w, h, 24, 40, color, 110);
@@ -336,18 +355,23 @@ void systems_ui::draw_tiles(canvas &out) const
 			}
 			else
 			{
-				out.panel(x, y, w, h, 24, rgb(0x12131e), 215);
-				out.outline(x, y, w, h, 24, 2, tile.color ? tile.color : WHITE, 100);
-				out.panel(x + 24, y + h - 12, w - 48, 4, 2, tile.color ? tile.color : WHITE, 150);
+				out.panel(x, y, w, h, 24, skin.panel, 215);
+				out.outline(x, y, w, h, 24, 2, line, 100);
+				out.panel(x + 24, y + h - 12, w - 48, 4, 2, line, 150);
 			}
-			std::string const label = upper(tile.label);
-			int cell = 5;
-			while ((cell > 2) && (out.dots_width(cell, label) > w - 40))
-				cell--;
-			std::string const words = out.fit_dots(cell, label, int(w - 24));
-			out.dots(x + (w - out.dots_width(cell, words)) / 2, y + h / 2 - 14, cell, words, lit ? INK : WHITE, (lit || tile.games) ? 256 : 120);
+			if (tile.icon)
+				out.picture(*tile.icon, out.px(x + w / 2) - tile.icon->width / 2, out.px(y + h / 2 - 16) - tile.icon->height / 2);
+			else
+			{
+				std::string const label = upper(tile.label);
+				int cell = 5;
+				while ((cell > 2) && (out.dots_width(cell, label) > w - 40))
+					cell--;
+				std::string const words = out.fit_dots(cell, label, int(w - 24));
+				out.dots(x + (w - out.dots_width(cell, words)) / 2, y + h / 2 - 14, cell, words, lit ? skin.ink : skin.text, (lit || tile.games) ? 256 : 120);
+			}
 			std::string const count = tile.games ? with_dots(tile.games, say(",", ".")) : std::string("-");
-			out.centered(face::BOLD, 26, x + w / 2, y + h / 2 + 28, count, lit ? INK : SOFT, lit ? 200 : 170);
+			out.centered(face::BOLD, 26, x + w / 2, y + h / 2 + 28, count, lit ? skin.ink : skin.soft, lit ? 200 : 170);
 		}
 	}
 }
@@ -360,13 +384,13 @@ void systems_ui::draw_footer(canvas &out) const
 			[&out, &x] (front_ui::key which, char const *text)
 			{
 				x = draw_button(out, x, FOOTER_Y, which);
-				x = out.text(face::REGULAR, 27, x, FOOTER_Y, text, WHITE, 225) + 34;
+				x = out.text(face::REGULAR, 27, x, FOOTER_Y, text, skin.text, 225) + 34;
 			};
 	auto const key =
 			[&out, &x] (char const *name, char const *text)
 			{
 				x = draw_key_name(out, x, FOOTER_Y, name);
-				x = out.text(face::REGULAR, 27, x, FOOTER_Y, text, WHITE, 225) + 34;
+				x = out.text(face::REGULAR, 27, x, FOOTER_Y, text, skin.text, 225) + 34;
 			};
 	if (m_mode == mode::OPTIONS)
 	{
@@ -389,10 +413,10 @@ void systems_ui::draw_options(canvas &out) const
 	int const w = 1080, row_h = 70, h = 150 + int(m_options.size()) * row_h;
 	float const x = (out.width() * 1080.0f / out.height() - w) / 2, y = (1080 - h) / 2.0f - 20;
 	std::uint32_t const color = accent();
-	out.panel(0, 0, out.width() * 1080.0f / out.height() + 1, FOOTER_Y - 40, 0, 0xff000000U, 120);
+	out.panel(0, 0, out.width() * 1080.0f / out.height() + 1, FOOTER_Y - 40, 0, skin.shade, 120);
 	out.glow(x, y, w, h, 34, 60, 0xff000000U, 200);
-	out.panel(x, y, w, h, 34, rgb(0x12131e), 256);
-	out.outline(x, y, w, h, 34, 2, WHITE, 40);
+	out.panel(x, y, w, h, 34, skin.panel, 256);
+	out.outline(x, y, w, h, 34, 2, skin.text, 40);
 	out.dots(x + 44, y + 58, 4, upper(say("Options", "Opzioni")), color);
 	for (unsigned i = 0; i < m_options.size(); i++)
 	{
@@ -400,9 +424,10 @@ void systems_ui::draw_options(canvas &out) const
 		float const top = y + 112 + i * row_h, middle = top + row_h / 2.0f;
 		if (lit)
 			out.panel(x + 24, top + 3, w - 48, row_h - 6, 18, color, 256);
-		int const right = out.text_width(face::BOLD, 32, m_options[i].value);
-		out.text(face::BOLD, 32, x + w - 52 - right, middle, m_options[i].value, lit ? INK : color);
-		out.text(lit ? face::BOLD : face::REGULAR, 32, x + 48, middle, out.fit(lit ? face::BOLD : face::REGULAR, 32, m_options[i].label, w - 130 - right), lit ? INK : WHITE);
+		std::string const value = out.fit(face::BOLD, 32, m_options[i].value, 420);
+		int const right = out.text_width(face::BOLD, 32, value);
+		out.text(face::BOLD, 32, x + w - 52 - right, middle, value, lit ? skin.ink : color);
+		out.text(lit ? face::BOLD : face::REGULAR, 32, x + 48, middle, out.fit(lit ? face::BOLD : face::REGULAR, 32, m_options[i].label, w - 130 - right), lit ? skin.ink : skin.text);
 	}
 }
 
@@ -411,7 +436,10 @@ void systems_ui::draw(std::uint32_t *frame, int width, int height)
 {
 	draw_scene(frame, width, height);
 	canvas out(frame, width, height);
-	draw_logo(out, 96, 74, "PROSPEROFRONT", 700);
+	if (skin.logo_picture)
+		out.picture(*skin.logo_picture, out.px(96), out.px(74) - skin.logo_picture->height / 2);
+	else
+		draw_logo(out, 96, 74, m_logo, 700);
 	draw_name(out);
 	draw_tiles(out);
 	draw_footer(out);

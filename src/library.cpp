@@ -250,6 +250,25 @@ public:
 	}
 
 private:
+	// a folder that is a game by itself
+	int game_in(std::string const &folder) const
+	{
+		for (int const system : m_systems)
+			if (std::string const &file = m_out.systems[system].game_folder; !file.empty() && is_file(folder + "/" + file))
+				return system;
+		return -1;
+	}
+
+	// drives that don't care about case have the same folder under two names
+	bool seen(std::string const &folder, std::vector<file_entry> const &entries)
+	{
+		std::string names;
+		for (file_entry const &entry : entries)
+			names.append(entry.name).append("\n");
+		auto const [at, first] = m_listed.emplace(lower(folder), names);
+		return !first && !names.empty() && (at->second == names);
+	}
+
 	// the system a folder is named after, or -1
 	int named(std::string const &folder) const
 	{
@@ -297,6 +316,8 @@ private:
 		if (is_folder(folder + "/sce_sys"))
 			return;
 		std::vector<file_entry> const entries = list_folder(folder);
+		if (seen(folder, entries))
+			return;
 
 		// a disc's tracks and the discs of a set are not games of their own
 		std::set<std::string> parts;
@@ -324,6 +345,11 @@ private:
 			std::string const path = folder + "/" + entry.name;
 			if (entry.folder)
 			{
+				if (int const game = game_in(path); game >= 0)
+				{
+					add_game(path, entry.name, game);
+					continue;
+				}
 				int const own = named(entry.name);
 				walk(root, path, (own >= 0) ? own : system, depth + 1);
 			}
@@ -367,7 +393,15 @@ private:
 		system_info const &info = m_out.systems[system];
 		if (archive && !takes(system, extension))
 			return;
+		// two emulators may share a folder, and all discs are .iso
+		if ((extension == "iso") && (is_ps3_disc(path) != info.ps3))
+			return;
+		add_game(path, stem, system);
+	}
 
+	void add_game(std::string const &path, std::string const &stem, int system)
+	{
+		system_info const &info = m_out.systems[system];
 		library_game entry;
 		entry.system = system;
 		game_name name = parse_name(stem, m_italian);
@@ -402,6 +436,7 @@ private:
 	std::vector<int> m_systems;
 	std::unordered_map<std::string_view, mame_system const *> m_sets;
 	std::set<std::string> m_walked;
+	std::map<std::string, std::string> m_listed;
 };
 
 
@@ -458,6 +493,16 @@ game_name parse_name(std::string_view stem, bool italian)
 {
 	game_name name;
 	std::string kept;
+	// "Title-[BLES00932]" and "BLES00932-[Title]", as PlayStation 3 tools write them
+	auto const is_number = [] (std::string_view text) { return (text.size() == 9) && !find_serial(std::string(text.substr(0, 4)).append("-").append(text.substr(4))).empty(); };
+	if (stem.size() > 12)
+	{
+		std::string_view const last = stem.substr(stem.size() - 10, 9), before = trim(stem.substr(0, stem.size() - 11));
+		if (is_number(last) && ((stem.back() == ']') || (stem.back() == ')')) && !before.empty())
+			stem = (before.back() == '-') ? trim(before.substr(0, before.size() - 1)) : before;
+		else if (is_number(stem.substr(0, 9)) && !stem.compare(9, 2, "-[") && (stem.back() == ']'))
+			stem = stem.substr(11, stem.size() - 12);
+	}
 	// "SLUS_203.12.Title", as some PlayStation 2 loaders want them
 	std::size_t start = 0, length = 0;
 	if (!find_serial(stem, &start, &length).empty() && !start && (length + 1 < stem.size()))
@@ -568,6 +613,9 @@ void read_definition(library &out, std::string_view text, std::string const &nam
 			else if (key == "title_id") emulator.title = value;
 			else if (key == "argument") emulator.arguments.push_back(value);
 			else if (key == "launch_file") emulator.notes = split(value, ';');
+			else if (key == "launch_line") emulator.lines.push_back(value);
+			else if (key == "data") emulator.data = split(value, ';');
+			else if (key == "data_pointer") emulator.data_pointer = value;
 			else if (key == "restarts") emulator.restarts = yes(value);
 			else if (key == "folders") emulator.folders = split(value, ';');
 			else if (key == "shared") emulator.shared = split(value, ';');
@@ -591,11 +639,13 @@ void read_definition(library &out, std::string_view text, std::string const &nam
 		else if (key == "covers") system.covers = split(value, ';');
 		else if (key == "serial_covers")
 		{
-			if (value.starts_with("https://") && (value.find("{serial}") != std::string::npos))
+			if (value.starts_with("https://") && ((value.find("{serial}") != std::string::npos) || (value.find("{title_id}") != std::string::npos)))
 				system.serial_covers = value;
 			else
-				complain("serial_covers needs an https:// address with {serial}");
+				complain("serial_covers needs an https:// address with {serial} or {title_id}");
 		}
+		else if (key == "game_folder") system.game_folder = value;
+		else if ((key == "disc") && (value == "ps3")) system.ps3 = true;
 		else if (key == "handheld") system.handheld = yes(value);
 		else if (key == "optional") system.optional = yes(value);
 		else if (key == "order") system.order = std::atoi(value.c_str());
@@ -650,9 +700,37 @@ void read_definition(library &out, std::string_view text, std::string const &nam
 }
 
 
+// where the emulator's own folder is, in the paths that start from it
+static void place_data(emulator_info &emulator)
+{
+	if (emulator.data.empty())
+		return;
+	std::string place = emulator.data.front(), text;
+	for (auto at = emulator.data.rbegin(); at != emulator.data.rend(); ++at)
+		if (is_folder(*at))
+			place = *at;
+	if (!emulator.data_pointer.empty() && read_file(emulator.data_pointer, text, 1U << 16))
+		for (std::string const &line : split(text, '\n'))
+			if (std::size_t const equals = line.find('='); (equals != std::string::npos) && (trim(std::string_view(line).substr(0, equals)) == "where"))
+			{
+				std::string where(trim(std::string_view(line).substr(equals + 1)));
+				while ((where.size() > 1) && (where.back() == '/'))
+					where.pop_back();
+				if (is_folder(where))
+					place = where;
+			}
+	for (std::vector<std::string> *const paths : { &emulator.notes, &emulator.folders, &emulator.shared })
+		for (std::string &path : *paths)
+			if (path.starts_with("{data}"))
+				path.replace(0, 6, place);
+}
+
+
 void finish_definitions(library &out)
 {
 	std::stable_sort(out.systems.begin(), out.systems.end(), [] (system_info const &a, system_info const &b) { return a.order < b.order; });
+	for (emulator_info &emulator : out.emulators)
+		place_data(emulator);
 	for (emulator_info &emulator : out.emulators)
 		emulator.installed = std::any_of(std::begin(INSTALLED), std::end(INSTALLED), [&emulator] (char const *folder) { return is_folder(folder + emulator.title); });
 }
@@ -705,11 +783,17 @@ std::vector<std::string> library::where(system_info const &system) const
 }
 
 
-std::vector<std::string> launch_arguments(emulator_info const &emulator, library_game const &game)
+static std::vector<std::string> fill_in(std::vector<std::string> arguments, library_game const &game)
 {
+	std::string title_id;
+	// reading the disc takes a moment: only for those who ask
+	if (std::any_of(arguments.begin(), arguments.end(), [] (std::string const &argument) { return argument.find("{title_id}") != std::string::npos; }))
+		title_id = disc_serial(game.path);
+	std::erase(title_id, '-');
+	std::string const file = file_name(game.path), folder = game.path.substr(0, game.path.size() - file.size());
 	std::pair<std::string_view, std::string const &> const values[] = {
-			{ "{path}", game.path }, { "{rom}", game.game.rom }, { "{name}", game.game.file } };
-	std::vector<std::string> arguments = emulator.arguments;
+			{ "{path}", game.path }, { "{rom}", game.game.rom }, { "{name}", game.game.file },
+			{ "{file}", file }, { "{folder}", folder }, { "{title}", game.game.title }, { "{title_id}", title_id } };
 	for (std::string &argument : arguments)
 	{
 		// once from left to right: a game's name may have braces in it
@@ -732,4 +816,19 @@ std::vector<std::string> launch_arguments(emulator_info const &emulator, library
 		argument = std::move(result);
 	}
 	return arguments;
+}
+
+
+std::vector<std::string> launch_arguments(emulator_info const &emulator, library_game const &game)
+{
+	return fill_in(emulator.arguments, game);
+}
+
+
+std::string launch_note(emulator_info const &emulator, library_game const &game)
+{
+	std::string text;
+	for (std::string const &line : fill_in(emulator.lines.empty() ? std::vector<std::string>{ "{path}" } : emulator.lines, game))
+		text.append(line).append("\n");
+	return text;
 }

@@ -17,6 +17,7 @@
 #include "pictures.h"
 #include "scenes.h"
 #include "systems.h"
+#include "themes.h"
 
 #include "ps5ui.h"
 
@@ -36,6 +37,8 @@ struct app_files
 	std::map<std::string, std::string> emulators;   // definition files by name
 	std::map<std::string, std::string> backgrounds; // pictures by name
 	std::string mame;                               // tools/make_games.py's list
+	std::map<std::string, std::string> themes;      // their files, as "<theme>/<file>"
+	std::string icon;                               // the title's own, for the home screen
 };
 
 struct launch_request
@@ -82,6 +85,8 @@ private:
 		bool download = true;
 		bool come_back = true;
 		std::string language = "auto";
+		std::string theme;              // none when empty
+		bool icon = true;               // the theme's on the home screen too
 	};
 
 	bool italian() const { return (m_settings.language == "auto") ? m_console_italian : (m_settings.language == "it"); }
@@ -94,6 +99,11 @@ private:
 	void make_tiles();
 	void make_options();
 	void change_option(unsigned index);
+	void next_theme(int direction);
+	void use_theme();
+	void theme_is_fine();
+	bool set_icon();
+	void show_credits();
 	void show_information();
 	void open(std::string const &id, bool search);
 	void close();
@@ -110,6 +120,11 @@ private:
 	bool const m_console_italian;
 	settings m_settings;
 	std::string m_service_status;
+
+	theme_list m_themes;
+	std::shared_ptr<theme const> m_theme;
+	unsigned m_theme_frames = 0;        // to draw before it is known to do no harm
+	bool m_icon_waits = false;          // to be put in its place when the options close
 
 	pictures m_pictures;
 	scenes m_scenes;

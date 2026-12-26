@@ -46,6 +46,7 @@ publishers and are not part of this project.
 - [ArcadeDB](https://adb.arcadeitalia.net) by Motoschifo: arcade pictures and descriptions
 - [libretro-thumbnails](https://github.com/libretro-thumbnails): console pictures
 - [ps2-covers](https://github.com/xlenore/ps2-covers) by xlenore: PlayStation 2 covers
+- [Resources](https://github.com/aldostools/Resources) for webMAN MOD and IRISMAN, by aldostools: PlayStation 3 covers
 
 ## The emulators it knows
 
@@ -59,15 +60,17 @@ publishers and are not part of this project.
 | Stella | [stellaPS5](https://github.com/MisterTemaki/stellaPS5) by MisterTemaki | [Stella](https://github.com/stella-emu/stella) |
 | FBNeo | [fbneo-ps5](https://github.com/MisterTemaki/fbneo-ps5) by MisterTemaki | [FinalBurn Neo](https://github.com/finalburnneo/FBNeo) |
 | PS5SX2 | [PS5SX2](https://github.com/Swordpdf/PS5SX2) by Swordpdf | [PCSX2](https://github.com/PCSX2/pcsx2) |
+| PS5SX3 | [PS5SX3](https://github.com/Swordpdf/PS5SX3) by Phillow, Bushigan and sword (Swordpdf) | [RPCS3](https://github.com/RPCS3/rpcs3) |
 
 ## Thanks
 
 To Evan-Amos and the other photographers of Wikimedia Commons; to John Törnblom, Mihawk-99 and BlackBearReloaded for the
-tools homebrew is made with; to the authors of [OnionHEN](https://github.com/aydencharles/onionHEN) and etaHEN; to
-MisterTemaki and Swordpdf for their emulators.
+tools homebrew is made with; to aydencharles for [OnionHEN](https://github.com/aydencharles/onionHEN), to LightningMods and
+the etaHEN contributors; to drakmor for [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus), whose sources show where the
+console keeps a title's icon; to MisterTemaki, Phillow, Bushigan and sword for their emulators.
 
 ## Trademarks
 
-PlayStation, PS2, PS5 and DualSense are trademarks of Sony Interactive Entertainment. MAME® is a registered trademark of
+PlayStation, PS2, PS3, PS5 and DualSense are trademarks of Sony Interactive Entertainment. MAME® is a registered trademark of
 Gregory Ember. Names and pictures of consoles, games and companies belong to their owners, and are used only to say what
 is what.

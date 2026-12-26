@@ -22,6 +22,8 @@
 #pragma clang diagnostic pop
 #endif
 
+#include <zlib.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -127,4 +129,75 @@ std::shared_ptr<front_image const> resize_image(front_image const &source, int w
 		}
 	}
 	return result;
+}
+
+
+std::shared_ptr<front_image const> fit_image(front_image const &source, int max_width, int max_height)
+{
+	double const scale = std::min({ double(max_width) / source.width, double(max_height) / source.height, 1.0 });
+	auto result = std::make_shared<front_image>();
+	result->width = std::max(int(std::lround(source.width * scale)), 1);
+	result->height = std::max(int(std::lround(source.height * scale)), 1);
+	result->pixels.reserve(std::size_t(result->width) * result->height);
+	std::vector<span> const columns = make_spans(source.width, result->width);
+	for (span const &row : make_spans(source.height, result->height))
+		for (span const &column : columns)
+		{
+			float sum[4] = { };         // colours count as much as they can be seen
+			for (std::size_t r = 0; r < row.weights.size(); r++)
+				for (std::size_t c = 0; c < column.weights.size(); c++)
+				{
+					std::uint32_t const pixel = source.pixels[std::size_t(row.first + int(r)) * source.width + column.first + int(c)];
+					float const weight = row.weights[r] * column.weights[c] * float(pixel >> 24);
+					for (int i = 0; i < 3; i++)
+						sum[i] += weight * float((pixel >> (8 * i)) & 0xff);
+					sum[3] += weight;
+				}
+			auto const level = [] (float value) { return std::uint32_t(std::clamp(value + 0.5f, 0.0f, 255.0f)); };
+			result->pixels.push_back((sum[3] <= 0) ? 0 : ((level(sum[3]) << 24) | (level(sum[2] / sum[3]) << 16) | (level(sum[1] / sum[3]) << 8) | level(sum[0] / sum[3])));
+		}
+	return result;
+}
+
+
+std::string encode_png(front_image const &image)
+{
+	std::string rows;
+	for (int y = 0; y < image.height; y++)
+	{
+		rows.push_back(0);              // each as it is, without a filter
+		for (int x = 0; x < image.width; x++)
+		{
+			std::uint32_t const pixel = image.pixels[std::size_t(y) * image.width + x];
+			for (int i = 0; i < 3; i++)
+				rows.push_back(char(pixel >> (8 * i)));
+		}
+	}
+
+	z_stream packer{ };
+	if (deflateInit(&packer, 9) != Z_OK)
+		return std::string();
+	std::string packed(deflateBound(&packer, uLong(rows.size())), '\0');
+	packer.next_in = reinterpret_cast<Bytef *>(rows.data());
+	packer.avail_in = uInt(rows.size());
+	packer.next_out = reinterpret_cast<Bytef *>(packed.data());
+	packer.avail_out = uInt(packed.size());
+	int const end = deflate(&packer, Z_FINISH);
+	packed.resize(packed.size() - packer.avail_out);
+	deflateEnd(&packer);
+	if (end != Z_STREAM_END)
+		return std::string();
+
+	std::string png("\x89PNG\r\n\x1a\n");
+	auto const number = [] (std::uint32_t value) { return std::string{ char(value >> 24), char(value >> 16), char(value >> 8), char(value) }; };
+	auto const chunk =
+			[&png, &number] (std::string const &name, std::string const &data)
+			{
+				std::string const body = name + data;
+				png += number(std::uint32_t(data.size())) + body + number(std::uint32_t(crc32(0, reinterpret_cast<Bytef const *>(body.data()), uInt(body.size()))));
+			};
+	chunk("IHDR", number(std::uint32_t(image.width)) + number(std::uint32_t(image.height)) + std::string("\x08\x02\0\0\0", 5));
+	chunk("IDAT", packed);
+	chunk("IEND", "");
+	return png;
 }

@@ -113,6 +113,18 @@
   "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
   "artist": "Evan-Amos"
  },
+ "Sony-PlayStation-2-30001-wController-L.jpg": {
+  "page": "https://commons.wikimedia.org/wiki/File:Sony-PlayStation-2-30001-wController-L.jpg",
+  "license": "Public domain",
+  "license_url": null,
+  "artist": "Evan-Amos"
+ },
+ "Sony-PlayStation-3-CECHA01-wController-L.png": {
+  "page": "https://commons.wikimedia.org/wiki/File:Sony-PlayStation-3-CECHA01-wController-L.png",
+  "license": "Public domain",
+  "license_url": null,
+  "artist": "Evan-Amos"
+ },
  "Street Fighter II arcade machine.jpg": {
   "page": "https://commons.wikimedia.org/wiki/File:Street_Fighter_II_arcade_machine.jpg",
   "license": "CC BY 2.0",
@@ -123,12 +135,6 @@
   "page": "https://commons.wikimedia.org/wiki/File:SuperGrafx-Console-Set.png",
   "license": "CC BY-SA 3.0",
   "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
-  "artist": "Evan-Amos"
- },
- "Sony-PlayStation-2-30001-wController-L.jpg": {
-  "page": "https://commons.wikimedia.org/wiki/File:Sony-PlayStation-2-30001-wController-L.jpg",
-  "license": "Public domain",
-  "license_url": null,
   "artist": "Evan-Amos"
  }
 }

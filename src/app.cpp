@@ -8,6 +8,7 @@
 #include "app.h"
 #include "files.h"
 #include "log.h"
+#include "protocol.h"
 
 #include <algorithm>
 #include <chrono>
@@ -22,6 +23,11 @@ constexpr std::size_t MAX_RECENT = 60;
 // lists that are not a system's
 constexpr char const *RECENT = "@recent", *FAVOURITES = "@favourites", *ALL = "@all";
 
+// what the console made of the title when it was installed
+constexpr char const *ICONS[] = { "/user/appmeta/" FRONTEND_TITLE "/icon0.png", "/user/app/" FRONTEND_TITLE "/icon0.png", "/user/app/" FRONTEND_TITLE "/sce_sys/icon0.png" };
+
+constexpr unsigned FRAMES_TO_TRUST = 60;
+
 std::string on_off(bool value, bool italian)
 {
 	return value ? (italian ? "Sì" : "Yes") : "No";
@@ -34,6 +40,7 @@ app::app(std::string home, app_files files, bool console_italian, fetcher fetch)
 	: m_home(std::move(home))
 	, m_files(std::move(files))
 	, m_console_italian(console_italian)
+	, m_themes(m_home, m_files.themes)
 	, m_pictures(m_home, console_italian, std::move(fetch))
 	, m_scenes(m_home, m_files.backgrounds)
 	, m_systems(console_italian, [this] (std::string const &name) { return m_scenes.get(name); })
@@ -64,13 +71,30 @@ app::app(std::string home, app_files files, bool console_italian, fetcher fetch)
 		else if (!current.empty())
 			m_lists[current].append(line).append("\n");
 	}
+
+	// a theme we did not live through the last time is left out
+	std::string const trying = m_home + "/theme.trying";
+	bool const harmful = is_file(trying) && !m_settings.theme.empty();
+	if (harmful)
+	{
+		log_line("theme %s: the frontend did not last with it, left out", m_settings.theme.c_str());
+		m_settings.theme.clear();
+		write_settings();
+	}
+	remove_file(trying);
+	use_theme();
+	set_icon();
 	build();
+	if (harmful)
+		m_systems.show_message(say("Theme left out", "Tema messo da parte"), say("ProsperoFront closed while it was starting with this theme, so it is back to its own look.\nThe theme can be chosen again in the options.",
+				"ProsperoFront si è chiuso mentre partiva con quel tema, quindi è tornato al suo aspetto.\nIl tema si può scegliere di nuovo nelle opzioni."));
 	start_scan();
 }
 
 
 app::~app()
 {
+	theme_is_fine();
 	m_stop = true;
 	if (m_scan.valid())
 		m_scan.wait();
@@ -93,6 +117,10 @@ void app::read_settings()
 			m_settings.come_back = value == "1";
 		else if ((key == "language") && ((value == "auto") || (value == "it") || (value == "en")))
 			m_settings.language = value;
+		else if (key == "theme")
+			m_settings.theme = value;
+		else if (key == "icon")
+			m_settings.icon = value == "1";
 	}
 	m_pictures.set_download(m_settings.download);
 }
@@ -103,7 +131,9 @@ void app::write_settings()
 	std::string text;
 	text.append("download=").append(m_settings.download ? "1" : "0");
 	text.append("\ncome_back=").append(m_settings.come_back ? "1" : "0");
-	text.append("\nlanguage=").append(m_settings.language).append("\n");
+	text.append("\nlanguage=").append(m_settings.language);
+	text.append("\ntheme=").append(m_settings.theme);
+	text.append("\nicon=").append(m_settings.icon ? "1" : "0").append("\n");
 	if (!write_file(m_home + "/settings.txt", text))
 		log_line("cannot write in %s", m_home.c_str());
 	m_pictures.set_download(m_settings.download);
@@ -226,8 +256,20 @@ std::vector<unsigned> app::games_of(std::string const &id) const
 void app::make_tiles()
 {
 	std::vector<system_tile> tiles;
+	auto const dress =
+			[this] (system_tile &tile, std::string const &name)
+			{
+				auto const found = m_theme->systems.find(name);
+				if (found == m_theme->systems.end())
+					return;
+				if (!found->second.label.empty())
+					tile.label = found->second.label;
+				if (found->second.color)
+					tile.color = found->second.color;
+				tile.icon = found->second.icon;
+			};
 	auto const special =
-			[&tiles] (char const *id, char const *name, char const *label, char const *background, std::uint32_t color, unsigned games)
+			[&tiles, &dress] (char const *id, char const *name, char const *label, char const *background, std::uint32_t color, unsigned games)
 			{
 				if (!games)
 					return;
@@ -239,6 +281,7 @@ void app::make_tiles()
 				tile.background = background;
 				tile.color = color;
 				tile.games = games;
+				dress(tile, id + 1);
 				tiles.push_back(std::move(tile));
 			};
 	std::vector<unsigned> const all = games_of(ALL);
@@ -262,6 +305,7 @@ void app::make_tiles()
 		tile.background = system.background;
 		tile.color = system.color;
 		tile.installed = emulator.installed;
+		dress(tile, system.id);
 		tiles.push_back(std::move(tile));
 	}
 	m_systems.set_tiles(std::move(tiles));
@@ -287,8 +331,11 @@ void app::make_options()
 			{ say("Download covers and pictures", "Scarica copertine e immagini"), on_off(m_settings.download, words) },
 			{ say("Come back here after a game", "Torna qui alla fine del gioco"), on_off(m_settings.come_back, words) },
 			{ say("Language", "Lingua"), (m_settings.language == "auto") ? say("The console's", "Della console") : words ? "Italiano" : "English" },
+			{ say("Theme", "Tema"), m_theme->id.empty() ? say("None", "Nessuno") : m_theme->name },
+			{ say("Theme's icon on the home screen", "Icona del tema nella schermata Home"), on_off(m_settings.icon, words) },
 			{ say("Look for games again", "Cerca di nuovo i giochi"), "" },
-			{ say("Information", "Informazioni"), "" } });
+			{ say("Information", "Informazioni"), "" },
+			{ say("Credits", "Crediti"), "" } });
 }
 
 
@@ -308,14 +355,124 @@ void app::change_option(unsigned index)
 		start_scan();                   // names of regions and hardware change too
 		break;
 	case 3:
+		next_theme(m_systems.direction());
+		break;
+	case 4:
+		m_settings.icon = !m_settings.icon;
+		m_icon_waits = true;
+		break;
+	case 5:
+		m_themes.look_again();
 		start_scan();
 		return;
-	default:
+	case 6:
 		show_information();
+		return;
+	default:
+		show_credits();
 		return;
 	}
 	write_settings();
 	make_options();
+}
+
+
+//============================================================
+//  themes
+//============================================================
+
+void app::next_theme(int direction)
+{
+	auto const &names = m_themes.names();
+	int const count = int(names.size()) + 1;    // with none, which comes first
+	int at = 0;
+	for (int i = 1; i < count; i++)
+		if (names[i - 1].first == m_settings.theme)
+			at = i;
+	at = (at + direction + count) % count;
+	m_settings.theme = at ? names[at - 1].first : std::string();
+	use_theme();
+	make_tiles();
+	m_icon_waits = true;
+}
+
+
+void app::use_theme()
+{
+	// should it bring us down, the next start is without
+	if (!m_settings.theme.empty())
+	{
+		write_file(m_home + "/theme.trying", m_settings.theme + "\n");
+		m_theme_frames = FRAMES_TO_TRUST;
+	}
+	else
+		theme_is_fine();
+
+	m_theme = m_themes.load(m_settings.theme);
+	if (m_theme->id != m_settings.theme)
+		log_line("theme %s is not there", m_settings.theme.c_str());
+	for (std::string const &problem : m_theme->problems)
+		log_line("theme %s: %s", m_theme->id.c_str(), problem.c_str());
+	front_draw::skin = m_theme->skin;
+	if (!front_draw::set_fonts(m_theme->regular, m_theme->bold))
+	{
+		log_line("theme %s: a font cannot be used", m_theme->id.c_str());
+		front_draw::set_fonts(std::string(), std::string());
+	}
+	m_scenes.set_theme(m_theme);
+	m_systems.set_logo(m_theme->logo);
+	m_systems.repaint();
+	m_games.repaint();
+}
+
+
+void app::theme_is_fine()
+{
+	m_theme_frames = 0;
+	remove_file(m_home + "/theme.trying");
+}
+
+
+// the home screen's picture of this title, and nothing else: true when it changed
+bool app::set_icon()
+{
+	std::string const &wanted = (m_settings.icon && !m_theme->icon.empty()) ? m_theme->icon : m_files.icon;
+	bool changed = false;
+	for (char const *path : ICONS)
+	{
+		std::string now;
+		if (wanted.empty() || !is_file(path) || (read_file(path, now, 16U << 20) && (now == wanted)))
+			continue;
+		bool const written = write_file(path, wanted);
+		log_line("icon: %s %s", path, written ? "changed" : "cannot be written");
+		changed = changed || written;
+	}
+	return changed;
+}
+
+
+void app::show_credits()
+{
+	std::string const title = say("Credits", "Crediti");
+	m_systems.show_message(title + "  1/3",
+			"ProsperoFront: github.com/SlopRviju/ProsperoFront\n"
+			"MAME: MAMEdev and contributors  (GPL-2.0+, BSD-3-Clause)\n"
+			"ps5-payload-sdk: John Törnblom and contributors  (GPL-3.0+)\n"
+			"PS5_Vulkan tooling: Mihawk-99, BlackBearReloaded  (GPL-3.0+)\n"
+			"OnionHEN: aydencharles;  etaHEN: LightningMods and contributors\n"
+			"Mbed TLS: the Mbed TLS contributors  (Apache-2.0)\n"
+			"stb: Sean Barrett  (MIT);  RapidJSON: Tencent, Milo Yip  (MIT)\n"
+			"zlib: J. Gailly, M. Adler;  Zstandard: Meta;  FLAC: Xiph.Org\n"
+			"LZMA SDK: Igor Pavlov;  utf8proc: its contributors  (MIT)\n"
+			"LLVM libc++  (Apache-2.0);  Roboto: Google  (Apache-2.0)");
+	m_systems.add_page(title + "  2/3",
+			"Genesis Plus GX, Snes9x, FCEUmm, Beetle PCE, Stella and FBNeo for the PS5: MisterTemaki\n"
+			"PS5SX2: Swordpdf;  PS5SX3: Phillow, Bushigan and sword (Swordpdf)\n"
+			"The original projects: MAME, Genesis Plus GX, Snes9x, FCEUmm, Mednafen, Stella, FinalBurn Neo, PCSX2, RPCS3, and all who worked on them");
+	m_systems.add_page(title + "  3/3",
+			"Pictures of games: ArcadeDB (Motoschifo), libretro-thumbnails, ps2-covers (xlenore), webMAN MOD resources (aldostools)\n"
+			"Photographs of consoles, from Wikimedia Commons: Evan-Amos, Beeblebrox, Arcade Perfect, Joho345, John Turner  (public domain, CC BY 2.0, CC BY-SA 3.0)\n"
+			"The licences are in this title's folder: THIRD_PARTY.md, CREDITS.txt, licenses");
 }
 
 
@@ -335,6 +492,8 @@ void app::show_information()
 	text.append("\n").append(say("Folder: ", "Cartella: ")).append(m_home);
 	if (!m_library->problems.empty())
 		text.append("\n").append(m_library->problems.front());
+	if (!m_theme->problems.empty())
+		text.append("\n").append(say("Theme: ", "Tema: ")).append(m_theme->problems.front());
 	m_systems.show_message(say("Information", "Informazioni"), text);
 }
 
@@ -505,11 +664,14 @@ void app::prepare_launch()
 	{
 		if (!is_folder(note.substr(0, note.rfind('/'))))
 			continue;
-		bool const written = write_file(note, found->path + "\n");
+		std::string const text = launch_note(emulator, *found);
+		bool const written = write_file(note, text);
+		write_file(m_home + "/note.txt", note + "\n" + text);
 		log_line("%s in %s%s", found->path.c_str(), note.c_str(), written ? "" : ": cannot be written");
 		break;
 	}
 	m_launching = true;
+	theme_is_fine();
 
 	std::erase(m_recent, id);
 	m_recent.insert(m_recent.begin(), id);
@@ -527,20 +689,14 @@ void app::prepare_launch()
 // an emulator that did not start must not start our game another time
 void app::take_back_note()
 {
-	if (m_recent.empty())
+	std::string const kept = m_home + "/note.txt";
+	std::string ours, text;
+	if (!read_file(kept, ours, 1U << 16))
 		return;
-	std::string const &last = m_recent.front();
-	for (emulator_info const &emulator : m_library->emulators)
-	{
-		if (last.compare(0, emulator.id.size() + 1, emulator.id + ":"))
-			continue;
-		for (std::string const &note : emulator.notes)
-		{
-			std::string text;
-			if (read_file(note, text, 4096) && (text == last.substr(emulator.id.size() + 1) + "\n"))
-				remove_file(note);
-		}
-	}
+	std::size_t const end = ours.find('\n');
+	if ((end != std::string::npos) && read_file(ours.substr(0, end), text, 1U << 16) && (text == ours.substr(end + 1)))
+		remove_file(ours.substr(0, end));
+	remove_file(kept);
 }
 
 
@@ -579,6 +735,12 @@ app::action app::update(unsigned held, std::uint64_t now)
 {
 	if (m_scan.valid() && (m_scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
 		finish_scan();
+	if (m_icon_waits && m_systems.browsing())
+	{
+		m_icon_waits = false;
+		if (set_icon())
+			m_systems.show_message(say("Icon changed", "Icona cambiata"), say("The home screen may go on showing the old one until the console is restarted.", "La schermata Home può mostrare quella vecchia finché non riavvii la console."));
+	}
 
 	if (!m_open.empty())
 	{
@@ -630,6 +792,8 @@ app::action app::update(unsigned held, std::uint64_t now)
 
 void app::draw(std::uint32_t *frame, int width, int height)
 {
+	if (m_theme_frames && !--m_theme_frames)
+		theme_is_fine();
 	if (m_open.empty())
 	{
 		m_systems.draw(frame, width, height);

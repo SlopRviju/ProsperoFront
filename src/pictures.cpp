@@ -443,7 +443,10 @@ pictures::result pictures::ask_serial(request const &what, std::string &data)
 	if (serial.empty())
 		return result::NOTHING;
 	std::string address = source_of(what).serial_address;
-	address.replace(address.find("{serial}"), 8, serial);
+	if (std::size_t const at = address.find("{serial}"); at != std::string::npos)
+		address.replace(at, 8, serial);
+	if (std::size_t const at = address.find("{title_id}"); at != std::string::npos)
+		address.replace(at, 10, serial.substr(0, 4) + serial.substr(5));
 	return download(address, MAX_PICTURE, data);
 }
 

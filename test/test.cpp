@@ -9,6 +9,7 @@
 #include "app.h"
 #include "disc.h"
 #include "files.h"
+#include "image.h"
 #include "log.h"
 #include "watch.h"
 
@@ -86,6 +87,8 @@ bool fetch(std::string const &url, std::size_t, std::atomic<bool> const &, int &
 	else if (url.find("query_mame") != std::string::npos)
 		data = "{\"result\":[{\"genre\":\"Labirinto\",\"players\":2,\"url_image_ingame\":\"https://adb.arcadeitalia.net/media/x.png\",\"url_image_title\":\"http://elsewhere/x.png\"}]}";
 	else if (url.find("/media/x.png") != std::string::npos)
+		data = g_picture;
+	else if (url == "https://raw.githubusercontent.com/aldostools/Resources/main/COV/BLES00932.JPG")
 		data = g_picture;
 	else if (url == "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/SLUS-20312.jpg")
 		data = g_picture;
@@ -454,6 +457,205 @@ void log_line(char const *format, ...)
 	va_end(values);
 }
 
+namespace {
+
+// a PARAM.SFO with two values
+std::string sfo(std::string const &id)
+{
+	auto const u32 = [] (unsigned value) { return std::string{ char(value), char(value >> 8), char(value >> 16), char(value >> 24) }; };
+	auto const entry = [&u32] (unsigned name, unsigned size, unsigned at) { return std::string{ char(name), 0, 4, 2 } + u32(size) + u32(size) + u32(at); };
+	std::string const names("TITLE\0TITLE_ID\0\0", 16);
+	return std::string("\0PSF\1\1\0\0", 8) + u32(52) + u32(68) + u32(2) + entry(0, 5, 0) + entry(6, 10, 8) + names + std::string("Nome\0\0\0\0", 8) + id + '\0';
+}
+
+
+void try_ps3(std::string const &home, app_files const &files, std::string const &screens)
+{
+	std::printf("--- PlayStation 3\n");
+	std::string const root = "/data/homebrew/PPSA99303/rpcs3";
+	std::string disc(40000, '\0');
+	disc.replace(2048, 12, "PlayStation3");
+	disc.replace(2064, 10, "BLES-00932");
+	put(root + "/games/Un disco (Europe).iso", disc);
+	put(root + "/games/God of War-[BCES00510]/PS3_GAME/PARAM.SFO", sfo("BCES00510"));
+	put(root + "/games/God of War-[BCES00510]/PS3_GAME/USRDIR/movie.iso", disc);
+	put(root + "/games/dentro/Troppo in fondo.iso", disc);
+	put("/data/PS3ISO/Terzo.iso", disc);
+	put("/mnt/usb4/GAMES/Quarto.iso", disc);
+	put("/mnt/usb4/games/Quarto.iso", disc);            // the same folder, where case does not matter
+	put("/mnt/usb4/GAMES/Del due.iso", iso_image("SLUS_203.12"));
+	put("/mnt/usb4/games/Del due.iso", iso_image("SLUS_203.12"));
+	check(is_ps3_disc("/data/PS3ISO/Terzo.iso") && !is_ps3_disc("/mnt/usb4/games/Del due.iso"), "PlayStation 2 and 3 discs are told apart");
+	check((disc_serial("/data/PS3ISO/Terzo.iso") == "BLES-00932") && (disc_serial(root + "/games/God of War-[BCES00510]") == "BCES-00510"), "serial numbers of a disc and of a folder");
+	{
+		player p(home, files, true, screens);
+		p.wait_scan();
+		check(p.go("ps3") && (p.front.systems().selected()->games == 4), "PlayStation 3: four games: " + std::to_string(p.front.systems().selected() ? p.front.systems().selected()->games : 0));
+		unsigned second = 0, wrong = 0;
+		for (library_game const &entry : p.front.found().games)
+		{
+			second += (entry.path.find("/mnt/usb4/") == 0) && (p.front.found().emulators[entry.emulator].id == "ps5sx2");
+			wrong += (entry.path.find("Quarto") != std::string::npos) && (p.front.found().emulators[entry.emulator].id != "ps5sx3");
+		}
+		check((second == 1) && !wrong, "a folder two emulators share");
+		p.save("30_ps3");
+		p.press(front_ui::CROSS);
+		check(p.pick("God of War"), "a game that is a folder, without its number");
+		check(p.pick("Un disco"), "a disc image");
+		p.save("31_ps3_list");
+		std::string kept, note;
+		check(read_file(home + "/media/ps3/box/Un disco (Europe).png", kept) && (kept == g_picture), "has its cover");
+		p.press(front_ui::CROSS);
+		check(!is_file(root + "/logs/disc-launch.txt"), "nothing is written before PS5SX3 has made its folders");
+		make_folder(root + "/logs");
+		p.front.report_failure("PS5SX3", "x");
+		p.press(front_ui::CIRCLE);
+		p.last = app::action::NONE;
+		p.pick("Un disco");
+		p.press(front_ui::CROSS);
+		check((p.last == app::action::LAUNCH) && (p.front.launch().title == "PPSA99303") && p.front.launch().arguments.empty(), "PS5SX3 starts");
+		check(read_file(root + "/logs/disc-launch.txt", note) && (note == "Un disco (Europe).iso\nBLES00932\nUn disco\n" + root + "/games/\n"), "and reads which game, as its helper would write it");
+		p.front.report_failure("PS5SX3", "x");
+		check(!is_file(root + "/logs/disc-launch.txt"), "a refused start leaves no note behind");
+	}
+
+	// the user has moved PS5SX3's data to a drive
+	put("/mnt/usb5/mio/rpcs3/games/Sul disco.iso", disc);
+	make_folder("/mnt/usb5/mio/rpcs3/logs");
+	put("/data/homebrew/PPSA99303/rpcs3-location.txt", "# PS5SX3\nid=abc\nwhere=/mnt/usb5/mio/rpcs3/\n");
+	{
+		player p(home, files, true, screens);
+		p.wait_scan();
+		p.go("ps3");
+		p.press(front_ui::CROSS);
+		check(p.pick("Sul disco") && !p.pick("Un disco"), "the folder PS5SX3's data was moved to");
+		p.pick("Sul disco");
+		p.press(front_ui::CROSS);
+		check(is_file("/mnt/usb5/mio/rpcs3/logs/disc-launch.txt"), "and its note goes there");
+	}
+	remove_file("/mnt/usb4/GAMES/Del due.iso");
+	remove_file("/mnt/usb4/games/Del due.iso");
+}
+
+
+void try_themes(std::string const &home, app_files const &files, std::string const &screens)
+{
+	std::printf("--- themes\n");
+	std::string const icon = "/user/appmeta/PPSA99290/icon0.png", other = "/user/app/PPSA99290/icon0.png", mine = home + "/themes/mine/", settings = home + "/settings.txt";
+	put(icon, files.icon);
+	auto const now = [] (std::string const &path) { std::string data; read_file(path, data); return data; };
+	auto const choose = [&home, &settings] (std::string const &id) { put(settings, "download=1\nicon=1\ntheme=" + id + "\n"); remove_file(home + "/theme.trying"); };
+
+	// every one that comes with the title is right
+	theme_list const list(home, files.themes);
+	check(list.names().size() == 4, "four themes come with the title");
+	for (auto const &[id, name] : list.names())
+	{
+		std::shared_ptr<theme const> const t = list.load(id);
+		check(t->problems.empty() && !t->icon.empty() && t->skin.accent, "theme " + id + ": " + name + (t->problems.empty() ? "" : ", " + t->problems.front()));
+	}
+
+	// picked in the options, one after the other, then none again
+	{
+		player p(home, files, true, screens);
+		p.wait_scan();
+		p.go("megadrive");
+		p.press(front_ui::OPTIONS);
+		p.press(front_ui::DOWN, 3);
+		for (auto const &[id, name] : list.names())
+		{
+			p.press(front_ui::RIGHT);
+			check((front_draw::skin.accent == list.load(id)->skin.accent) && (now(settings).find("theme=" + id + "\n") != std::string::npos), "options: " + id);
+			if (id == "neon")
+				p.save("40_options_theme");
+		}
+		check(now(icon) == files.icon, "the icon waits for the options to close");
+		p.press(front_ui::RIGHT);
+		check(!front_draw::skin.accent && (now(settings).find("theme=\n") != std::string::npos), "options: none again");
+		p.press(front_ui::LEFT);
+		std::string const last = list.names().back().first;
+		check(front_draw::skin.accent == list.load(last)->skin.accent, "options: left goes back");
+		p.press(front_ui::CIRCLE);
+		p.idle(2);
+		check((now(icon) == files.themes.at(last + "/icon0.png")) && !is_file(other), "the icon is the theme's, and only where there was one");
+		p.save("41_icon_changed");
+		p.press(front_ui::CROSS);
+		p.press(front_ui::OPTIONS);
+		p.press(front_ui::DOWN, 4);
+		p.press(front_ui::CROSS);
+		p.press(front_ui::CIRCLE);
+		p.idle(2);
+		check(now(icon) == files.icon, "without the theme's icon, the title's own is back");
+	}
+	for (auto const &[id, name] : list.names())
+	{
+		choose(id);
+		player p(home, files, true, screens);
+		p.wait_scan();
+		p.go("megadrive");
+		p.save("42_" + id);
+		check(is_file(home + "/theme.trying"), id + ": on trial at first");
+		p.press(front_ui::CROSS);
+		p.save("43_" + id + "_list");
+		check(!is_file(home + "/theme.trying"), id + ": trusted after a while");
+	}
+
+	// the user's own, with everything in it
+	std::string const start = "\xef\xbb\xbf[Theme]\r\nname = Il mio\r\nlogo = LA MIA SALA\r\n";
+	put(mine + "theme.ini", start + "corners = 150\r\n[colors]\naccent = #20c0a0\n[system megadrive]\nlabel = GENESIS\ncolor = #ff0000\n[backgrounds]\ncolors = #203050; #000000\n");
+	put(mine + "logo.png", files.icon);
+	put(mine + "icon0.png", encode_png(*decode_image(files.icon)));
+	put(mine + "icons/snes.png", files.icon);
+	put(mine + "buttons/cross.png", files.icon);
+	choose("mine");
+	{
+		player p(home, files, true, screens);
+		p.wait_scan();
+		check(p.go("megadrive") && (p.front.systems().selected()->label == "GENESIS"), "the user's theme: label");
+		check((front_draw::skin.accent == front_draw::rgb(0x20c0a0)) && front_draw::skin.logo_picture && front_draw::skin.button_pictures[0] && !front_draw::skin.button_pictures[1], "the user's theme: colours and pictures");
+		std::shared_ptr<front_image const> const written = decode_image(now(icon));
+		check(written && (written->width == 512) && (written->pixels == decode_image(files.icon)->pixels) && (now(icon) != files.icon), "the user's theme: icon, the same after our own encoder");
+		p.save("44_mine");
+	}
+
+	// wrong in every way: told, and nothing breaks
+	put(mine + "theme.ini", start + "corners = many\nnonsense\n[colors]\ntext = red\naccent = #12345\n[what]\na = b\n");
+	put(mine + "logo.png", "not a picture");
+	put(mine + "icon0.png", files.icon.substr(0, 200));
+	put(mine + "regular.ttf", "not a font");
+	choose("mine");
+	{
+		player p(home, files, true, screens);
+		p.wait_scan();
+		std::shared_ptr<theme const> const t = theme_list(home, files.themes).load("mine");
+		for (std::string const &problem : t->problems)
+			std::printf("      %s\n", problem.c_str());
+		check(t->problems.size() == 7, "a wrong theme: seven problems");
+		check(!front_draw::skin.logo_picture && (front_draw::skin.text == front_draw::rgb(0xffffff)), "a wrong theme: the usual look");
+		check(now(icon) == files.icon, "a wrong theme: the usual icon");
+		p.save("45_wrong");
+	}
+
+	// one that brought the frontend down is left out once
+	choose("neon");
+	put(home + "/theme.trying", "neon");
+	{
+		player p(home, files, true, screens);
+		check(!front_draw::skin.accent && !is_file(home + "/theme.trying") && (now(settings).find("theme=\n") != std::string::npos), "a theme it did not survive is left out");
+		p.wait_scan();
+		p.save("46_left_out");
+	}
+	choose("removed");
+	{
+		player p(home, files, true, screens);
+		p.wait_scan();
+		check(!front_draw::skin.accent && p.front.systems().selected(), "a theme that is gone: the usual look");
+	}
+	remove_file(settings);
+}
+
+} // anonymous namespace
+
 int main(int argc, char *argv[])
 {
 	if (argc < 5)
@@ -469,8 +671,12 @@ int main(int argc, char *argv[])
 		if ((file_extension(entry.name) == "jpg") || (file_extension(entry.name) == "png"))
 			read_file(backgrounds + "/" + entry.name, files.backgrounds[file_stem(entry.name)]);
 	files.mame = slurp(argv[3]);
+	files.icon = slurp(source + "/sce_sys/icon0.png");
+	for (file_entry const &folder : list_folder(source + "/themes"))
+		for (file_entry const &entry : list_folder(source + "/themes/" + folder.name))
+			read_file(source + "/themes/" + folder.name + "/" + entry.name, files.themes[folder.name + "/" + entry.name]);
 	g_picture = slurp(source + "/sce_sys/icon0.png");
-	check((files.emulators.size() == 8) && !files.mame.empty() && !g_picture.empty(), "the title's files are there");
+	check((files.emulators.size() == 9) && !files.mame.empty() && !g_picture.empty(), "the title's files are there");
 
 	try_names();
 	try_watch();
@@ -493,7 +699,7 @@ int main(int argc, char *argv[])
 		p.press(front_ui::RIGHT);
 		check(!p.front.in_games(), "nothing to open");
 		p.press(front_ui::OPTIONS);
-		p.press(front_ui::DOWN, 3);
+		p.press(front_ui::DOWN, 5);
 		p.press(front_ui::CROSS);
 		check(p.front.scanning(), "OPTIONS looks for games again");
 		p.wait_scan();
@@ -611,10 +817,20 @@ int main(int argc, char *argv[])
 		p.press(front_ui::CIRCLE, 2);
 		p.press(front_ui::OPTIONS);
 		p.save("19_options");
-		p.press(front_ui::DOWN, 4);
+		p.press(front_ui::DOWN, 6);
 		p.press(front_ui::CROSS);
 		p.save("20_information");
 		p.press(front_ui::CIRCLE);
+		p.press(front_ui::OPTIONS);
+		p.press(front_ui::DOWN, 7);
+		p.press(front_ui::CROSS);
+		p.save("20_credits_1");
+		p.press(front_ui::CROSS);
+		p.save("20_credits_2");
+		p.press(front_ui::CROSS);
+		p.save("20_credits_3");
+		p.press(front_ui::CROSS);
+		check(p.front.systems().browsing(), "the credits have three pages");
 		p.press(front_ui::OPTIONS);
 		p.press(front_ui::DOWN, 2);
 		p.press(front_ui::CROSS, 2);     // Italian, English
@@ -634,6 +850,8 @@ int main(int argc, char *argv[])
 		check(p.last == app::action::EXIT, "quits");
 	}
 
+	try_themes(home, files, screens);
+	try_ps3(home, files, screens);
 	try_discs();
 	std::printf("--- PlayStation 2\n");
 	{

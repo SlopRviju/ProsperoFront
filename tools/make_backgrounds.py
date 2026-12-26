@@ -203,6 +203,7 @@ CONSOLES = {
     "lynx": ("#c98f14", "dots", "Atari-Lynx-I-Handheld.png"),
     "lcd": ("#6f8f2c", "dots", "Game&watch-donkey-kong-3.jpg"),
     "ps2": ("#2447b8", "grid", "Sony-PlayStation-2-30001-wController-L.jpg"),
+    "ps3": ("#5d6474", "waves", "Sony-PlayStation-3-CECHA01-wController-L.png"),
     "neogeo": ("#b3261e", "stripes", "Neo Geo full on.png"),
     "home": ("#5747b8", "blocks", "Commodore-64-Computer-FL.png"),
 }

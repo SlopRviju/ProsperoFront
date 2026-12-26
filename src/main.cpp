@@ -23,6 +23,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -223,6 +224,20 @@ bool launch(launch_request const &request, bool service, bool italian, std::stri
 //  start
 //============================================================
 
+// what is in a folder and in those inside it, by path
+void read_tree(std::string const &folder, std::string const &name, std::map<std::string, std::string> &files)
+{
+	for (file_entry const &entry : list_folder(folder))
+	{
+		std::string const path = folder + "/" + entry.name, inside = name.empty() ? entry.name : (name + "/" + entry.name);
+		if (entry.folder)
+			read_tree(path, inside, files);
+		else
+			read_file(path, files[inside]);
+	}
+}
+
+
 // all that comes with the title, while /app0 can still be seen
 app_files read_files(std::string &service)
 {
@@ -235,14 +250,16 @@ app_files read_files(std::string &service)
 			read_file("/app0/backgrounds/" + entry.name, files.backgrounds[file_stem(entry.name)]);
 	read_file("/app0/mame.tsv", files.mame);
 	read_file("/app0/service.elf", service);
-	log_line("%u definitions, %u backgrounds, %u bytes of MAME's list, %u of service", unsigned(files.emulators.size()), unsigned(files.backgrounds.size()), unsigned(files.mame.size()), unsigned(service.size()));
+	read_tree("/app0/themes", "", files.themes);
+	read_file("/app0/icon0.png", files.icon);
+	log_line("%u definitions, %u backgrounds, %u files of themes, %u bytes of MAME's list, %u of service", unsigned(files.emulators.size()), unsigned(files.backgrounds.size()), unsigned(files.themes.size()), unsigned(files.mame.size()), unsigned(service.size()));
 	return files;
 }
 
 
 void run()
 {
-	log_line("version 1.0, process %d", int(getpid()));
+	log_line("version 1.1, process %d", int(getpid()));
 	std::string program;
 	app_files files = read_files(program);
 

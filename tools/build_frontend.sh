@@ -99,6 +99,9 @@ cp "$TITLE_WORK/libc.prx" "$app/sce_module/"
 cp "$FRONTEND"/sce_sys/* "$app/sce_sys/"
 cp "$FRONTEND"/emulators/*.ini "$app/emulators/"
 cp "$FRONTEND"/backgrounds/*.jpg "$app/backgrounds/"
+cp -r "$FRONTEND/themes" "$app/"
+# the icon to go back to, wherever the console keeps the one in sce_sys
+cp "$FRONTEND/sce_sys/icon0.png" "$app/icon0.png"
 cp "$list" "$app/mame.tsv"
 cp "$WORK/service.elf" "$app/service.elf"
 python3 "$PROJECT/tools/collect_licenses.py" "$MAME_SRC" "$FRONTEND" "$app" frontend

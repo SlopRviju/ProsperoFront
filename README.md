@@ -5,12 +5,14 @@ emulator. When you leave the game you are back in the list, on the same game.
 
 ![The systems screen](docs/systems.jpg)
 ![A list of games](docs/games.jpg)
+![The themes that come with it](docs/themes.jpg)
 
 - one screen for each console, with a real photograph of it
 - box art, screenshots and descriptions, found by the name of the ROM or by the serial number of the disc
 - filters by region, edition, disc, maker, year and more; search; favourites; recently played
 - shows only the systems you have games for
 - new emulators are added with a text file, without building anything
+- [themes](#themes): colours, backgrounds, logo, fonts, buttons, and the icon on the home screen
 - in English and Italian, following the console's language
 
 > **ProsperoFront includes no emulators, games, ROMs or BIOS files, and downloads none.** The emulators are separate apps
@@ -22,7 +24,9 @@ emulator. When you leave the game you are back in the list, on the same game.
 - [Installation](#installation)
 - [Supported emulators and folders](#supported-emulators-and-folders)
 - [Setting up PlayStation 2](#setting-up-playstation-2)
+- [Setting up PlayStation 3](#setting-up-playstation-3)
 - [Controls](#controls)
+- [Themes](#themes)
 - [Pictures](#pictures)
 - [Adding an emulator](#adding-an-emulator)
 - [Troubleshooting](#troubleshooting)
@@ -38,7 +42,7 @@ emulator. When you leave the game you are back in the list, on the same game.
 
 ## Installation
 
-1. Download `ProsperoFront-v1.0.0.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
+1. Download `ProsperoFront-v1.1.0.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
    `PPSA99290`.
 2. Copy the whole folder to where your jailbreak looks for apps, for example `/data/homebrew/PPSA99290`.
 3. Install the emulators you want, each following its own instructions, and **start each one once** to check that it works.
@@ -58,6 +62,7 @@ To update, replace the `PPSA99290` folder. Favourites, settings and pictures are
 | [ProsperoArcade](../../../ProsperoArcade) (MAME) | PPSA99289 | Arcade, Neo Geo, Capcom CPS, NAOMI, handhelds, consoles and computers | `/data/mame/roms`, `/data/roms`, `/mnt/usbN/mame/roms`, `/mnt/usbN/roms` |
 | [FBNeo](https://github.com/MisterTemaki/fbneo-ps5) | PPSA99924 | Arcade | `/data/fbneo/roms` |
 | [PS5SX2](https://github.com/Swordpdf/PS5SX2) | PPSA99203 | PlayStation 2 | `/data/PCSX2/games` |
+| [PS5SX3](https://github.com/Swordpdf/PS5SX3) | PPSA99303 | PlayStation 3 | `/data/homebrew/PPSA99303/rpcs3/games`, and `PS3ISO`, `GAMES` or `PS3` in `/data` or on a USB drive |
 | [Genesis Plus GX](https://github.com/MisterTemaki/genplusgxPS5) | PPSA99921 | Mega Drive / Genesis, Sega CD, Master System, Game Gear, SG-1000 | `/data/genplus/roms/<system>` |
 | [Snes9x](https://github.com/MisterTemaki/snes9xPS5) | PPSA99922 | Super Nintendo | `/data/snes9x/roms` |
 | [FCEUmm](https://github.com/MisterTemaki/fceummPS5) | PPSA99013 | NES, Famicom Disk System | `/data/fceumm/roms/<system>` |
@@ -84,6 +89,23 @@ Covers are found by the serial number read from the disc image, so the name of t
 PS5SX2 has its own way out of a game: it goes back to its own shelf. To return to ProsperoFront, close PS5SX2 from the
 menu of the PS button.
 
+## Setting up PlayStation 3
+
+[PS5SX3](https://github.com/Swordpdf/PS5SX3) needs its own set-up first; follow its instructions. In short:
+
+1. Copy PS5SX3 to `/data/homebrew/PPSA99303`, open it once, and let it install the PS3 firmware (`PS3UPDAT.PUP`, which you get
+   from Sony).
+2. Put the games in one of the folders of the table, **directly in it and not in a folder inside it**. A game is an `.iso`,
+   with its `.dkey` beside it if it is encrypted, or a folder with `PS3_GAME` in it.
+3. Start one game from PS5SX3 itself. When that works, start it from ProsperoFront.
+
+- Games installed from packages (`.pkg`) are not shown here: PS5SX3 can't be asked to start them. Open them from its own menu.
+- If you moved PS5SX3's data to another drive in its settings, ProsperoFront looks there too.
+- PS5SX2 and PS5SX3 may share a `games` folder on a USB drive: PS2 and PS3 discs are told apart by what is in them.
+
+At the end of a game PS5SX3 shows its own menu. Quit it, or close it from the menu of the PS button, and ProsperoFront comes
+back.
+
 ## Controls
 
 | Button | Systems | Games |
@@ -99,12 +121,99 @@ menu of the PS button.
 
 How to leave a game depends on the emulator. In ProsperoArcade it is OPTIONS + touchpad click.
 
+## Themes
+
+Choose one in **OPTIONS → Theme**, with left and right: the screen changes at once. Four come with the app: *Neon*, *Pocket
+Green*, *Amber Terminal* and *Daylight*. *None* is the original look.
+
+### Making your own
+
+A theme is a folder in `/data/prosperofront/themes/`, copied there by FTP. Only `theme.ini` is needed; whatever is missing
+stays as it is without a theme.
+
+```
+/data/prosperofront/themes/mytheme/
+    theme.ini
+    icon0.png                     the app's icon on the home screen, square, best at 512x512
+    logo.png                      in place of the name at the top, up to 700x84 at 1080p
+    regular.ttf  bold.ttf         fonts (.otf works too)
+    backgrounds/megadrive.jpg     the background of a system (.jpg or .png, 1920x1080)
+    backgrounds/default.jpg       that of all the others
+    icons/megadrive.png           a picture in place of a system's label, up to 230x60
+    buttons/cross.png             also circle, square and triangle, 42x42
+```
+
+```ini
+[theme]
+name       = My theme
+author     = Me
+logo       = MY GAME ROOM
+corners    = 100
+scan_lines = yes
+
+[colors]
+text       = #ffffff
+soft       = #b9bdd0
+ink        = #0b0c14
+panel      = #12131e
+shade      = #000000
+star       = #ffd21f
+alarm      = #ff5a5f
+accent     = #ff3fb4
+logo       = #7df9ff; #7f9cff; #ff3fb4
+buttons    = #8fb6ff; #ff7b7b; #ffa8e0; #6fe7a0
+
+[backgrounds]
+dim        = 100
+tint       = #b4cf3a
+
+[system megadrive]
+label      = GENESIS
+color      = #ff0000
+```
+
+| Section | Key | Meaning |
+| --- | --- | --- |
+| `[theme]` | `name`, `author` | the name is what OPTIONS shows |
+| | `logo` | the words at the top of the first screen |
+| | `corners` | how round the corners are, from 0 (square) to 200; 100 is the original |
+| | `scan_lines` | `yes` or `no`: the lines of an old television over the pictures of games |
+| `[colors]` | `text`, `soft` | text, and less important text |
+| | `accent` | the colour of what is selected. Without it, each system and game has its own |
+| | `ink` | text on the accent colour |
+| | `panel` | tiles and windows |
+| | `shade` | what backgrounds fade into behind the text. With a light one, use a dark `text` |
+| | `star`, `alarm` | favourites; warnings |
+| | `logo` | one to seven colours for the big letters, from top to bottom |
+| | `buttons` | cross, circle, square, triangle |
+| `[backgrounds]` | `dim` | how much they are darkened behind the text, from 0 to 100 |
+| | `tint` | all of them in the shades of one colour |
+| | `colors` | one or two colours, top and bottom, in place of the photographs |
+| `[system <id>]` | `label`, `color` | for one system |
+
+Colours are written `#rrggbb`. Comments go on a line of their own, after a `;`. The id of a system is the `id` in its emulator's file in [emulators/](emulators), and also `all`,
+`recent` and `favourites`. A theme in your folder with the same name as one of the app's takes its place. The files of the four
+themes in [themes/](themes) are good examples to start from.
+
+What is wrong in a theme is left out, and said in **OPTIONS → Information** and in `/data/prosperofront/log.txt`. If the app
+closes while it is starting with a theme, the next start is without it.
+
+### The icon on the home screen
+
+If the theme has an `icon0.png`, it becomes ProsperoFront's icon when you close the options, and the original comes back with
+*None* or by turning off **OPTIONS → Theme's icon on the home screen**.
+
+- To change only the icon, make a theme with `icon0.png` and a `theme.ini` that has nothing but its `name`.
+- The console keeps its own copy of the pictures: **the old icon may stay until you restart it**.
+- Only ProsperoFront's own files are changed (`icon0.png` in `/user/appmeta/PPSA99290` and `/user/app/PPSA99290`). Installing the
+  app again puts the original back; the theme's returns the next time you open the app.
+
 ## Pictures
 
 They are downloaded for the selected game only, and kept in `/data/prosperofront/media`. Downloads can be turned off in
 OPTIONS. Only the name of the ROM or the serial number of the disc is sent, to
-[ArcadeDB](https://adb.arcadeitalia.net), [libretro-thumbnails](https://github.com/libretro-thumbnails) and
-[ps2-covers](https://github.com/xlenore/ps2-covers).
+[ArcadeDB](https://adb.arcadeitalia.net), [libretro-thumbnails](https://github.com/libretro-thumbnails),
+[ps2-covers](https://github.com/xlenore/ps2-covers) and [aldostools' Resources](https://github.com/aldostools/Resources).
 
 Your own pictures always come first:
 
@@ -151,6 +260,8 @@ file. One that only has its own menu cannot be started on a game.
 | `title_id` | the app to start |
 | `argument` | what the app is started with; one line for each argument. `{path}` is the whole path of the game, `{rom}` and `{name}` its name without extension |
 | `launch_file` | instead of an argument: file to write the path of the game in, before starting. With more than one, separated by `;`, the first whose folder exists is used |
+| `launch_line` | what to write in that file when it is not just the path; one line for each. Besides the names above: `{file}` the game's file or folder, `{folder}` where it is, `{title}`, `{title_id}` the number of the disc, like `BLES00932` |
+| `data`, `data_pointer` | folders where the emulator may keep its things, and a file with a `where = ` line that can name another. `{data}` at the start of `launch_file`, `folders` and `shared` stands for the first that exists |
 | `restarts` | 1 if the emulator closes and opens itself again while it is in use |
 | `folders` | folders searched with everything in them, separated by `;`. `/mnt/usb*` stands for every USB drive; `/.` at the end leaves out the subfolders |
 | `shared` | folders of which only the subfolders named after a system are searched |
@@ -163,7 +274,9 @@ file. One that only has its own menu cannot be started on a game.
 | `folders` | names of the folder of this system, separated by `;` |
 | `extensions` | types of file, separated by spaces |
 | `thumbnails` | name of a [libretro-thumbnails](https://github.com/libretro-thumbnails) repository, for the pictures |
-| `serial_covers` | `https://` address of covers by disc serial number, with `{serial}` in it |
+| `serial_covers` | `https://` address of covers by disc serial number, with `{serial}` (`SLUS-20312`) or `{title_id}` (`SLUS20312`) in it |
+| `game_folder` | a file, for example `PS3_GAME/PARAM.SFO`: a folder that has it is a game |
+| `disc` | `ps3` if its `.iso` files are PlayStation 3 discs |
 | `covers` | folders that already have covers |
 | `background` | background to use, if not the one named after the `id` |
 | `handheld` | 1 to keep the original proportions of the pictures |
@@ -205,20 +318,77 @@ bash tools/build_frontend.sh                  # the app, in dist/PPSA99290
 ```
 
 `bash tools/test_frontend.sh <folder>` runs the tests on a PC with made-up console folders, and leaves pictures of the
-screens in the folder you name. `python3 tools/make_backgrounds.py <Edge or Chrome>` makes the backgrounds again.
+screens in the folder you name. `python3 tools/make_backgrounds.py <Edge or Chrome>` makes the backgrounds again, and
+`python3 tools/make_themes.py` the icons of the themes.
 
 | Path | |
 | --- | --- |
 | `src/` | the app |
 | `service/` | the service that starts the emulators |
 | `emulators/` | the emulators it knows |
+| `themes/` | the themes that come with it |
 | `photos/`, `backgrounds/` | photographs of the consoles, and the backgrounds made from them |
 | `test/`, `tools/` | tests, build scripts |
 
 ## Licence and credits
 
-The sources are BSD-3-Clause. The compiled app also contains GPL-3.0-or-later code, so **the released builds are under
-[GPL-3.0-or-later](LICENSE)**. There is no warranty.
+ProsperoFront starts emulators written by other people and is built with other people's code. Thank you all.
 
-- [THIRD_PARTY.md](THIRD_PARTY.md): libraries, tools, services and emulators, with versions and licences
-- [CREDITS.txt](CREDITS.txt): the photographers, from Wikimedia Commons, and the licence of each picture
+### Emulators
+
+They are not part of this project and are not included. Please support their authors.
+
+| Emulator | PS5 port by | Original project |
+| --- | --- | --- |
+| [ProsperoArcade](https://github.com/SlopRviju/ProsperoArcade) | same author as this project | [MAME](https://github.com/mamedev/mame), by MAMEdev and contributors |
+| [Genesis Plus GX](https://github.com/MisterTemaki/genplusgxPS5) | MisterTemaki | [Genesis Plus GX](https://github.com/ekeeke/Genesis-Plus-GX), by Eke-Eke, after Charles MacDonald's Genesis Plus |
+| [Snes9x](https://github.com/MisterTemaki/snes9xPS5) | MisterTemaki | [Snes9x](https://github.com/snes9xgit/snes9x), by the Snes9x team |
+| [FCEUmm](https://github.com/MisterTemaki/fceummPS5) | MisterTemaki | [FCEUmm](https://github.com/libretro/libretro-fceumm), by the FCEUmm and libretro teams |
+| [Beetle PCE](https://github.com/MisterTemaki/beetlepcePS5) | MisterTemaki | [Mednafen](https://mednafen.github.io), and [Beetle PCE](https://github.com/libretro/beetle-pce-libretro) by libretro |
+| [Stella](https://github.com/MisterTemaki/stellaPS5) | MisterTemaki | [Stella](https://github.com/stella-emu/stella), by the Stella team |
+| [FBNeo](https://github.com/MisterTemaki/fbneo-ps5) | MisterTemaki | [FinalBurn Neo](https://github.com/finalburnneo/FBNeo), by the FBNeo team |
+| [PS5SX2](https://github.com/Swordpdf/PS5SX2) | Swordpdf | [PCSX2](https://github.com/PCSX2/pcsx2), by the PCSX2 team |
+| [PS5SX3](https://github.com/Swordpdf/PS5SX3) | Phillow, Bushigan and sword (Swordpdf) | [RPCS3](https://github.com/RPCS3/rpcs3), by the RPCS3 team |
+
+### Code in the app
+
+| Project | By | Used for | Licence |
+| --- | --- | --- | --- |
+| [MAME](https://github.com/mamedev/mame) | MAMEdev and contributors | reader of CHD discs, list of the arcade machines, pixel font | BSD-3-Clause files, CC0 font |
+| [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) | John Törnblom and contributors | compiler set-up, C and C++ libraries, system library stubs | GPL-3.0-or-later |
+| [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) | Mihawk-99 | converter from ELF to a PS5 module, signer, `libc.prx` generator | GPL-3.0-or-later |
+| ps5-native-app-boilerplate, in PS5_Vulkan | BlackBearReloaded | the basis of the native app tooling | GPL-3.0-or-later |
+| [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) | the Mbed TLS contributors | HTTPS | Apache-2.0 or GPL-2.0-or-later |
+| [LLVM](https://llvm.org) libc++, libc++abi, libunwind | the LLVM project | C++ library | Apache-2.0 with LLVM exception |
+| [stb_image, stb_truetype](https://github.com/nothings/stb) | Sean Barrett | pictures and fonts | MIT or public domain |
+| [RapidJSON](https://rapidjson.org) | Tencent and Milo Yip | JSON | MIT |
+| [zlib](https://zlib.net) | Jean-loup Gailly and Mark Adler | zip files, discs, icons | zlib |
+| [Zstandard](https://facebook.github.io/zstd) | Meta | discs | BSD-3-Clause |
+| [FLAC](https://xiph.org/flac) | Josh Coalson and Xiph.Org | discs | BSD-3-Clause |
+| [LZMA SDK](https://www.7-zip.org/sdk.html) | Igor Pavlov | discs | public domain |
+| [utf8proc](https://juliastrings.github.io/utf8proc) | its contributors | text | MIT |
+| [Roboto](https://github.com/googlefonts/roboto) | Google | font | Apache-2.0 |
+
+### Pictures
+
+- Consoles: photographs from Wikimedia Commons by **Evan-Amos**, Beeblebrox, Arcade Perfect, Joho345 and John Turner.
+  [CREDITS.txt](CREDITS.txt) has the page and the licence of each one.
+- Games, downloaded while you use the app: [ArcadeDB](https://adb.arcadeitalia.net) by Motoschifo,
+  [libretro-thumbnails](https://github.com/libretro-thumbnails), [ps2-covers](https://github.com/xlenore/ps2-covers) by xlenore,
+  [Resources for webMAN MOD](https://github.com/aldostools/Resources) by aldostools.
+
+### Knowledge
+
+- [OnionHEN](https://github.com/aydencharles/onionHEN) by aydencharles, and etaHEN by LightningMods and contributors: the
+  jailbreak-on-demand request
+- [ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus) by drakmor, after VoidWhisper's ShadowMount: its sources show
+  where the console keeps the icon of a title
+- PS5SX2's and PS5SX3's sources show how they can be asked to start a game
+
+### Licence
+
+The sources are BSD-3-Clause. The compiled app also contains GPL-3.0-or-later code, so **the released builds are under
+[GPL-3.0-or-later](LICENSE)**. [THIRD_PARTY.md](THIRD_PARTY.md) has the versions of everything, and every build has the licences
+of its parts in `licenses/`. There is no warranty. The same credits are in the app, in OPTIONS → Credits.
+
+Is your work here without your name, or with the wrong licence? Please open an issue and it will be corrected.

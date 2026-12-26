@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 
@@ -30,6 +31,7 @@ struct system_tile
 	std::uint32_t color = 0;
 	unsigned games = 0;                 // that can be played
 	bool installed = true;
+	std::shared_ptr<front_image const> icon{};  // in place of the label
 };
 
 struct system_option
@@ -52,8 +54,11 @@ public:
 	void set_folders(std::vector<std::string> folders) { m_folders = std::move(folders); }
 	void set_searching(bool searching) { m_searching = searching; }
 	void set_italian(bool italian) { m_italian = italian; }
+	void set_logo(std::string logo) { m_logo = std::move(logo); }
+	void repaint();
 	bool select(std::string const &id);
 	void show_message(std::string title, std::string text);
+	void add_page(std::string title, std::string text) { m_pages.emplace_back(std::move(title), std::move(text)); }   // after the message
 
 	action update(unsigned held, std::uint64_t now);
 	void draw(std::uint32_t *frame, int width, int height);
@@ -61,6 +66,7 @@ public:
 
 	system_tile const *selected() const { return m_tiles.empty() ? nullptr : &m_tiles[m_selected]; }
 	unsigned option() const { return m_option; }
+	int direction() const { return m_direction; }    // -1 for the value before
 	bool browsing() const { return m_mode == mode::SYSTEMS; }
 
 private:
@@ -83,10 +89,13 @@ private:
 	std::vector<std::string> m_folders;         // where games go, told when there are none
 	unsigned m_selected = 0;
 	unsigned m_option = 0;
+	int m_direction = 1;
+	std::string m_logo = "PROSPEROFRONT";
 	bool m_searching = false;
 	mode m_mode = mode::SYSTEMS;
 	std::string m_message_title;
 	std::string m_message;
+	std::vector<std::pair<std::string, std::string> > m_pages;
 
 	std::uint64_t m_now = 0;
 	std::uint64_t m_moved_at = 0;

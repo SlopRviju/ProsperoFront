@@ -154,8 +154,8 @@ disc_reader open_image(std::string const &path)
 }
 
 
-// SYSTEM.CNF says which program the console starts
-std::string read_system_cnf(disc_reader const &read)
+// the start of a file that is not in a folder, or [there] alone when that is asked
+std::string read_root_file(disc_reader const &read, std::string_view name, bool *there = nullptr)
 {
 	// how long a sector is, and where in it the data starts
 	static constexpr struct { unsigned size, start; } LAYOUTS[] = { { 2048, 0 }, { 2352, 24 }, { 2352, 16 }, { 2448, 0 }, { 2448, 24 }, { 2448, 16 }, { 2336, 8 } };
@@ -173,13 +173,49 @@ std::string read_system_cnf(disc_reader const &read)
 			for (unsigned at = 0; (at + 34 <= sizeof(sector)) && sector[at]; at += sector[at])
 			{
 				unsigned const length = sector[at + 32];
-				if ((at + 33 + length > sizeof(sector)) || lower(std::string_view(reinterpret_cast<char *>(sector + at + 33), length)).compare(0, 10, "system.cnf"))
+				if ((at + 33 + length > sizeof(sector)) || lower(std::string_view(reinterpret_cast<char *>(sector + at + 33), length)).compare(0, name.size(), name))
 					continue;
+				if (there)
+				{
+					*there = true;
+					return std::string();
+				}
 				std::uint32_t const file = get_u32(sector + at + 2), size = std::min<std::uint32_t>(get_u32(sector + at + 10), sizeof(sector));
 				return get(file) ? std::string(reinterpret_cast<char *>(sector), size) : std::string();
 			}
 		}
 		return std::string();
+	}
+	return std::string();
+}
+
+
+// "BLES-00932" in a PlayStation 3 disc's second sector, which is never encrypted
+bool read_ps3_sector(disc_reader const &read, std::string &serial)
+{
+	char header[48];
+	if (!read(2048, header, sizeof(header)) || std::memcmp(header, "PlayStation3", 12))
+		return false;
+	serial = find_serial(std::string_view(header + 16, 32));
+	return true;
+}
+
+
+// a value of a PARAM.SFO: a list of names and one of values
+std::string read_sfo(std::string const &data, std::string_view wanted)
+{
+	auto const *const bytes = reinterpret_cast<unsigned char const *>(data.data());
+	if ((data.size() < 20) || std::memcmp(bytes, "\0PSF", 4))
+		return std::string();
+	std::size_t const names = get_u32(bytes + 8), values = get_u32(bytes + 12), count = get_u32(bytes + 16);
+	for (std::size_t i = 0; (i < count) && (20 + i * 16 + 16 <= data.size()); i++)
+	{
+		unsigned char const *const entry = bytes + 20 + i * 16;
+		std::size_t const name = names + (entry[0] | (entry[1] << 8)), size = get_u32(entry + 4), value = values + get_u32(entry + 12);
+		if ((name >= data.size()) || (value > data.size()) || (size > data.size() - value) || data.compare(name, wanted.size() + 1, std::string(wanted) + '\0'))
+			continue;
+		std::string const text = data.substr(value, size);
+		return text.substr(0, text.find('\0'));
 	}
 	return std::string();
 }
@@ -218,13 +254,48 @@ std::string disc_serial(std::string const &path)
 	std::string const named = find_serial(file_stem(path));
 	if (!named.empty())
 		return named;
+	if (is_folder(path))
+	{
+		std::string data;
+		read_file(path + "/PS3_GAME/PARAM.SFO", data, 1U << 20);
+		std::string const id = read_sfo(data, "TITLE_ID");
+		return (id.size() == 9) ? find_serial(id.substr(0, 4) + "-" + id.substr(4)) : std::string();
+	}
 	try
 	{
 		disc_reader const read = open_image(path);
-		return read ? find_serial(read_system_cnf(read)) : std::string();
+		if (!read)
+			return std::string();
+		std::string serial;
+		if (read_ps3_sector(read, serial) && !serial.empty())
+			return serial;
+		serial = find_serial(read_root_file(read, "system.cnf"));
+		return !serial.empty() ? serial : find_serial(read_root_file(read, "ps3_disc.sfb"));
 	}
 	catch (std::exception const &)
 	{
 		return std::string();           // a damaged image that asks for the impossible
+	}
+}
+
+
+bool is_ps3_disc(std::string const &path)
+{
+	try
+	{
+		disc_reader const read = open_image(path);
+		std::string serial;
+		bool there = false;
+		if (!read)
+			return false;
+		if (!read_ps3_sector(read, serial))
+			read_root_file(read, "ps3_game", &there);
+		else
+			there = true;
+		return there;
+	}
+	catch (std::exception const &)
+	{
+		return false;
 	}
 }
