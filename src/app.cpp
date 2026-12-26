@@ -26,6 +26,8 @@ constexpr char const *RECENT = "@recent", *FAVOURITES = "@favourites", *ALL = "@
 // what the console made of the title when it was installed
 constexpr char const *ICONS[] = { "/user/appmeta/" FRONTEND_TITLE "/icon0.png", "/user/app/" FRONTEND_TITLE "/icon0.png", "/user/app/" FRONTEND_TITLE "/sce_sys/icon0.png" };
 
+constexpr char const *ARCADE_TITLE = "PPSA99289";
+
 constexpr unsigned FRAMES_TO_TRUST = 60;
 
 std::string on_off(bool value, bool italian)
@@ -542,9 +544,12 @@ void app::open(std::string const &id, bool search)
 	style.scene = m_scenes.get(m_open_background);
 
 	std::vector<front_game> games;
+	bool arcade = false;
 	for (unsigned const index : games_of(id))
 	{
 		library_game const &entry = m_library->games[index];
+		emulator_info const &emulator = m_library->emulators[entry.emulator];
+		arcade = arcade || (emulator.installed && (emulator.title == ARCADE_TITLE));
 		front_game game = entry.game;
 		if (!from_mame)
 		{
@@ -565,9 +570,56 @@ void app::open(std::string const &id, bool search)
 	for (std::string const &line : split(remembered, '\n'))
 		if (!line.compare(0, 9, "selected="))
 			m_games.select_game(line.substr(9));
+	m_video_file.clear();
+	m_games.set_settings({});
+	if (arcade)
+		read_video();
 	m_games.resume();
 	if (search)
 		m_games.open_search();
+}
+
+
+// ProsperoArcade has them in its mame.ini, and changes them there itself
+void app::read_video()
+{
+	std::string home = "/data/mame";
+	for (char const *candidate : PS5_HOMES)
+		if (is_folder(candidate))
+		{
+			home = candidate;
+			break;
+		}
+	std::string const path = home + "/mame.ini";
+	std::string text;
+	if (is_file(path) && !read_file(path, text, 1U << 20))
+	{
+		log_line("cannot read %s", path.c_str());
+		return;                         // nor change it, then
+	}
+	m_video_file = path;
+	m_video = ps5_video_settings::from_ini(text);
+	m_games.set_settings(m_video.panel(italian()), "ProsperoArcade");
+}
+
+
+void app::write_video()
+{
+	ps5_video_settings const wanted = ps5_video_settings::from_panel(m_games.settings());
+	if (wanted == m_video)
+		return;
+	m_video = wanted;
+	std::string text;
+	bool const there = is_file(m_video_file);
+	if ((there && !read_file(m_video_file, text, 1U << 20))
+			|| (!there && !make_folder(m_video_file.substr(0, m_video_file.rfind('/'))))
+			|| !write_file(m_video_file, wanted.change_ini(text)))
+	{
+		log_line("cannot write %s", m_video_file.c_str());
+		m_games.show_message(say("Not saved", "Non salvato"), say("This file cannot be written:\n", "Questo file non si può scrivere:\n") + m_video_file);
+	}
+	else
+		log_line("%s: %s, %s", m_video_file.c_str(), wanted.resolution_name(), wanted.filter_name());
 }
 
 
@@ -744,7 +796,10 @@ app::action app::update(unsigned held, std::uint64_t now)
 
 	if (!m_open.empty())
 	{
-		switch (m_games.update(held, now))
+		front_ui::action const asked = m_games.update(held, now);
+		if (!m_video_file.empty() && m_games.browsing())
+			write_video();              // the panel is closed
+		switch (asked)
 		{
 		case front_ui::action::LAUNCH:
 			prepare_launch();

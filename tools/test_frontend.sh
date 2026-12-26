@@ -36,7 +36,7 @@ if [[ ! -f "$MAME_LIB" ]]; then
 	ar rcs "$MAME_LIB" "$OUT"/mame/*.o
 fi
 
-sources=("$FRONTEND"/test/{test,make_chd}.cpp "$FRONTEND"/src/{app,chd,disc,files,image,library,pictures,scenes,systems,themes}.cpp "$SHARED"/{ps5ui,ps5draw,ps5catalog}.cpp)
+sources=("$FRONTEND"/test/{test,make_chd}.cpp "$FRONTEND"/src/{app,chd,disc,files,image,library,pictures,scenes,systems,themes}.cpp "$SHARED"/{ps5ui,ps5draw,ps5settings,ps5catalog}.cpp)
 build() # <name> <options>
 {
 	local name="$1" objects=() jobs=(); shift

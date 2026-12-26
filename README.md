@@ -42,7 +42,7 @@ emulator. When you leave the game you are back in the list, on the same game.
 
 ## Installation
 
-1. Download `ProsperoFront-v1.1.0.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
+1. Download `ProsperoFront-v1.2.0.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
    `PPSA99290`.
 2. Copy the whole folder to where your jailbreak looks for apps, for example `/data/homebrew/PPSA99290`.
 3. Install the emulators you want, each following its own instructions, and **start each one once** to check that it works.
@@ -111,7 +111,7 @@ back.
 | Button | Systems | Games |
 | --- | --- | --- |
 | Cross | open the system | start the game |
-| Left / right | change system | left: filters |
+| Left / right | change system | left: filters; right: [video settings](#prosperoarcades-video-settings) |
 | L1 / R1 | five systems at a time | one page |
 | L2 / R2 | five systems at a time | previous / next letter |
 | Triangle | search all games | search this list |
@@ -120,6 +120,19 @@ back.
 | Circle | quit | back to the systems |
 
 How to leave a game depends on the emulator. In ProsperoArcade it is OPTIONS + touchpad click.
+
+## ProsperoArcade's video settings
+
+Press **right** in a list with ProsperoArcade games to choose, before starting one:
+
+| Setting | Choices |
+| --- | --- |
+| Resolution | 4K, 1080p |
+| Game picture | Sharp, Smooth, Rounded |
+
+They count for all its games and are the same ones ProsperoArcade shows: they are kept in its `mame.ini`, so a change made
+in a game (**L3 + R3 → Slider Controls**) is seen here too. They need ProsperoArcade v1.1.0 or newer, and other
+emulators do not have them.
 
 ## Themes
 

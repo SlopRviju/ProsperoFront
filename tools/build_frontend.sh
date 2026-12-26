@@ -42,7 +42,7 @@ python3 "$PROJECT/tools/make_font.py" "$MAME_SRC" "$WORK" >/dev/null
 echo "==> compiling"
 flags="-O2 -ffunction-sections -fdata-sections -femulated-tls -march=znver2"
 includes=(-I "$WORK" -I "$FRONTEND/src" -I "$SHARED" -isystem "$TLS/include" -isystem "$TLS/library" -isystem "$ZLIB" -isystem "$MAME_SRC/3rdparty")
-sources=("$FRONTEND"/src/*.cpp "$SHARED"/{ps5ui,ps5draw,ps5catalog,ps5net,ps5symbol,ps5display}.cpp
+sources=("$FRONTEND"/src/*.cpp "$SHARED"/{ps5ui,ps5draw,ps5settings,ps5catalog,ps5net,ps5symbol,ps5display}.cpp
 	"$RUNTIME/title_runtime.c" "$TLS"/library/*.c
 	"$ZLIB"/{adler32,crc32,deflate,inffast,inflate,inftrees,trees,zutil}.c)
 objects=()

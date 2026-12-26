@@ -19,6 +19,7 @@
 #include "systems.h"
 #include "themes.h"
 
+#include "ps5settings.h"
 #include "ps5ui.h"
 
 #include <atomic>
@@ -109,6 +110,8 @@ private:
 	void close();
 	void toggle_favourite();
 	void prepare_launch();
+	void read_video();                  // ProsperoArcade's settings
+	void write_video();
 	void remember();                    // the open list's filters and game
 	void write_state();
 	std::vector<unsigned> games_of(std::string const &id) const;
@@ -144,6 +147,8 @@ private:
 	std::map<std::string, std::string> m_lists; // what is remembered of each
 	std::string m_last;                 // the system selected
 	std::string m_written;
+	std::string m_video_file;           // ProsperoArcade's mame.ini, when the open list has its games
+	ps5_video_settings m_video;         // as they are there
 	launch_request m_launch;
 	bool m_launching = false;
 };
