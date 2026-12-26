@@ -835,6 +835,21 @@ int main(int argc, char *argv[])
 		p.press(front_ui::CIRCLE);
 		p.go("@all");
 		p.press(front_ui::CROSS);
+		auto const pictures_of =
+				[&p] (std::string const &title)
+				{
+					std::vector<front_shot> seen;
+					for (bool found = p.pick(title); found && (seen.empty() || (p.front.games().shot() != seen.front())); p.press(front_ui::SQUARE))
+						seen.push_back(p.front.games().shot());
+					return seen;
+				};
+		std::vector<front_shot> const machine{ front_shot::INGAME, front_shot::TITLE, front_shot::MARQUEE, front_shot::CABINET, front_shot::FLYER };
+		std::vector<front_shot> const cartridge{ front_shot::BOX, front_shot::INGAME, front_shot::TITLE };
+		check(pictures_of("Pac-Man (Midway)") == machine, "among all games, an arcade game has a cabinet and no box");
+		p.press(front_ui::SQUARE, 3);
+		p.save("16_all_cabinet");
+		check(pictures_of("Sonic The Hedgehog") == cartridge, "and a console game its box");
+		p.save("16_all_box");
 		p.press(front_ui::RIGHT);
 		p.save("16_video_all");
 		check(!p.front.games().browsing(), "the list of everything has it");

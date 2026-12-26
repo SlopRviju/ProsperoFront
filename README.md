@@ -8,7 +8,7 @@ emulator. When you leave the game you are back in the list, on the same game.
 ![The themes that come with it](docs/themes.jpg)
 
 - one screen for each console, with a real photograph of it
-- box art, screenshots and descriptions, found by the name of the ROM or by the serial number of the disc
+- box art or arcade cabinets, screenshots and descriptions, found by the name of the ROM or by the serial number of the disc
 - filters by region, edition, disc, maker, year and more; search; favourites; recently played
 - shows only the systems you have games for
 - new emulators are added with a text file, without building anything
@@ -42,7 +42,7 @@ emulator. When you leave the game you are back in the list, on the same game.
 
 ## Installation
 
-1. Download `ProsperoFront-v1.2.0.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
+1. Download `ProsperoFront-v1.2.1.zip` from the [Releases](../../releases) page and unpack it. You get a folder named
    `PPSA99290`.
 2. Copy the whole folder to where your jailbreak looks for apps, for example `/data/homebrew/PPSA99290`.
 3. Install the emulators you want, each following its own instructions, and **start each one once** to check that it works.
@@ -228,11 +228,15 @@ OPTIONS. Only the name of the ROM or the serial number of the disc is sent, to
 [ArcadeDB](https://adb.arcadeitalia.net), [libretro-thumbnails](https://github.com/libretro-thumbnails),
 [ps2-covers](https://github.com/xlenore/ps2-covers) and [aldostools' Resources](https://github.com/aldostools/Resources).
 
+Square goes through them. Console games have a box, a screenshot and a title screen; arcade games, which were never sold
+in a box, have a screenshot, a title screen, the marquee, the cabinet and the flyer.
+
 Your own pictures always come first:
 
 | What | Where |
 | --- | --- |
 | Covers | `/data/prosperofront/media/<system id>/box/<name of the game's file>.png` (or `snap`, `title`) |
+| Arcade games | `/data/prosperofront/media/mame/cabinet/<name of the ROM>.png` (or `snap`, `title`, `marquee`, `flyer`) |
 | Backgrounds | `/data/prosperofront/backgrounds/<system id>.jpg` or `.png`, best at 1920x1080 |
 
 The system id is the `id` in the emulator's file, for example `megadrive`.

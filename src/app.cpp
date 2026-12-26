@@ -510,19 +510,23 @@ void app::open(std::string const &id, bool search)
 	system_info const *const system = find_system(id);
 	bool const from_mame = system && (m_library->emulators[system->emulator].kind != emulator_info::list::FILES);
 
+	// arcade games came in cabinets, console games in boxes
+	std::vector<front_shot> const set_shots{ front_shot::INGAME, front_shot::TITLE, front_shot::MARQUEE, front_shot::CABINET, front_shot::FLYER };
+
 	front_style style;
 	style.inside = true;
 	style.in_order = id == RECENT;
 	if (from_mame)
 	{
 		style.filters.back() = front_filter::FAVOURITE;     // instead of save states
-		style.shots = { front_shot::INGAME, front_shot::TITLE, front_shot::MARQUEE, front_shot::CABINET, front_shot::FLYER };
+		style.shots = set_shots;
 		if (m_library->emulators[system->emulator].kind == emulator_info::list::ROMSETS)
 			style.filters = { front_filter::FAVOURITE, front_filter::SYSTEM, front_filter::MAKER, front_filter::YEAR, front_filter::CLONE, front_filter::SCREEN, front_filter::PLACE };
 	}
 	else
 	{
 		style.shots = { front_shot::BOX, front_shot::INGAME, front_shot::TITLE };
+		style.set_shots = set_shots;
 		if (system)
 			style.filters = { front_filter::FAVOURITE, front_filter::REGION, front_filter::EDITION, front_filter::PLACE };
 		else
