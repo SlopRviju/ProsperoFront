@@ -27,12 +27,15 @@ LIB="$PS5_PAYLOAD_SDK/target/lib"
 TLS="$MAME_SRC/3rdparty/mbedtls"
 ZLIB="$MAME_SRC/3rdparty/zlib"
 MAME_LIB="$MAME_SRC/build/freebsd/bin/x64/Release"
+# what reads videos: made here the first time
+FFMPEG="$PS5_WORK/ext/ffmpeg"
 JOBS="${JOBS:-$(( ($(nproc) + 1) / 2 ))}"
 tool="$TITLE_WORK/ps5-native-tool"
 
 for needed in "$BIN/prospero-clang++" "$tool" "$TITLE_WORK/libc.prx" "$TITLE_WORK/emutls.o" "$TLS/library" "$ZLIB/inflate.c" "$MAME_LIB"/lib{utils,7z,flac,zstd,utf8proc}.a; do
 	[[ -e "$needed" ]] || { echo "$needed is missing: run ProsperoArcade's tools/build.sh first" >&2; exit 2; }
 done
+[[ -f "$FFMPEG/ps5/libavcodec/libavcodec.a" ]] || bash "$FRONTEND/tools/build_ffmpeg.sh" ps5
 mkdir -p "$WORK/obj"
 
 list="$PS5_WORK/frontend/mame.tsv"
@@ -41,7 +44,7 @@ python3 "$PROJECT/tools/make_font.py" "$MAME_SRC" "$WORK" >/dev/null
 
 echo "==> compiling"
 flags="-O2 -ffunction-sections -fdata-sections -femulated-tls -march=znver2"
-includes=(-I "$WORK" -I "$FRONTEND/src" -I "$SHARED" -isystem "$TLS/include" -isystem "$TLS/library" -isystem "$ZLIB" -isystem "$MAME_SRC/3rdparty")
+includes=(-I "$WORK" -I "$FRONTEND/src" -I "$SHARED" -isystem "$TLS/include" -isystem "$TLS/library" -isystem "$ZLIB" -isystem "$MAME_SRC/3rdparty" -isystem "$FFMPEG/source" -isystem "$FFMPEG/ps5")
 sources=("$FRONTEND"/src/*.cpp "$SHARED"/{ps5ui,ps5draw,ps5settings,ps5catalog,ps5net,ps5symbol,ps5display}.cpp
 	"$RUNTIME/title_runtime.c" "$TLS"/library/*.c
 	"$ZLIB"/{adler32,crc32,deflate,inffast,inflate,inftrees,trees,zutil}.c)
@@ -81,7 +84,7 @@ for stub in "$LIB"/*.so; do
 done
 "$BIN/prospero-lld" -T "$RUNTIME/title.ld" --eh-frame-hdr --exclude-libs=ALL --version-script "$RUNTIME/title.map" \
 	--gc-sections -e _start -o "$WORK/title.elf" "${options[@]}" "${objects[@]}" \
-	--start-group "$LIB/libc++.a" "$LIB/libc++abi.a" "$LIB/libunwind.a" "$TITLE_WORK/emutls.o" "$MAME_LIB"/lib{utils,7z,flac,zstd,utf8proc}.a --end-group \
+	--start-group "$LIB/libc++.a" "$LIB/libc++abi.a" "$LIB/libunwind.a" "$TITLE_WORK/emutls.o" "$FFMPEG"/ps5/lib{avformat/libavformat,avcodec/libavcodec,avutil/libavutil}.a "$MAME_LIB"/lib{utils,7z,flac,zstd,utf8proc}.a --end-group \
 	-L "$LIB" --as-needed "${stubs[@]}" "$LIB/libc.a"
 "$tool" link --in "$WORK/title.elf" --out "$WORK/eboot.elf" --stub-dir "$LIB" --module-sdk 0x02000009 --companion-sdk 0x08050001 --file-name eboot.elf
 
@@ -93,17 +96,19 @@ echo "==> building the service"
 echo "==> the title's folder"
 app="${DIST:-$FRONTEND/dist}/PPSA99290"
 rm -rf "$app"
-mkdir -p "$app"/{sce_sys,sce_module,emulators,backgrounds}
+mkdir -p "$app"/{sce_sys,sce_module,emulators,backgrounds,consoles}
 "$tool" self --sign --in "$WORK/eboot.elf" --out "$app/eboot.bin" --magic 0x1D3D154F
 cp "$TITLE_WORK/libc.prx" "$app/sce_module/"
 cp "$FRONTEND"/sce_sys/* "$app/sce_sys/"
 cp "$FRONTEND"/emulators/*.ini "$app/emulators/"
 cp "$FRONTEND"/backgrounds/*.jpg "$app/backgrounds/"
+cp "$FRONTEND"/consoles/*.png "$app/consoles/"
 cp -r "$FRONTEND/themes" "$app/"
 # the icon to go back to, wherever the console keeps the one in sce_sys
 cp "$FRONTEND/sce_sys/icon0.png" "$app/icon0.png"
 cp "$list" "$app/mame.tsv"
 cp "$WORK/service.elf" "$app/service.elf"
 python3 "$PROJECT/tools/collect_licenses.py" "$MAME_SRC" "$FRONTEND" "$app" frontend
+cp "$FFMPEG/source/COPYING.LGPLv2.1" "$app/licenses/ffmpeg.txt"
 du -sh "$app"
 ls -la "$app"

@@ -38,6 +38,7 @@ struct theme
 	{
 		std::string label;
 		std::uint32_t color = 0;
+		std::string place;                  // on the 3D wall; see places.h
 		std::shared_ptr<front_image const> icon;
 	};
 
@@ -45,6 +46,7 @@ struct theme
 	std::string name;
 	std::string author;
 	std::string logo = "PROSPEROFRONT";
+	bool stage = false;                     // in three dimensions, see stage.h
 	front_draw::look skin;
 	std::map<std::string, system> systems;
 	std::vector<std::uint32_t> gradient;    // top and bottom, in place of the photographs

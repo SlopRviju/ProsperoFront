@@ -28,6 +28,7 @@ extern std::string g_files_root;
 
 bool is_folder(std::string const &path);
 bool is_file(std::string const &path);
+std::uint64_t file_size(std::string const &path);        // 0 when it is not there
 std::vector<file_entry> list_folder(std::string const &path);
 bool make_folder(std::string const &path);      // with those above it
 

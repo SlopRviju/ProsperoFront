@@ -8,6 +8,7 @@
 #include "themes.h"
 #include "files.h"
 #include "image.h"
+#include "places.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -72,6 +73,8 @@ bool read_line(theme &t, std::string const &section, std::string const &key, std
 			return percent(skin.corners, 200);
 		else if (key == "scan_lines")
 			skin.scan_lines = (value == "1") || (value == "yes");
+		else if (key == "stage")
+			t.stage = (value == "1") || (value == "yes");
 		else
 			return false;
 		return true;
@@ -121,6 +124,8 @@ bool read_line(theme &t, std::string const &section, std::string const &key, std
 		theme::system &system = t.systems[std::string(trim(section.substr(7)))];
 		if (key == "label")
 			system.label = value;
+		else if ((key == "place") && is_place(value))
+			system.place = value;
 		else if ((key != "color") || !(system.color = read_color(value)))
 			return false;
 		return true;

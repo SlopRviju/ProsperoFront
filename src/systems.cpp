@@ -175,6 +175,8 @@ systems_ui::action systems_ui::update(unsigned held, std::uint64_t now)
 
 std::uint32_t systems_ui::accent() const
 {
+	if (m_stage)
+		return skin.accent ? skin.accent : (selected() && selected()->color) ? selected()->color : rgb(0x8fb6ff);
 	std::uint64_t const age = m_now - m_faded_at;
 	return (age >= FADE_TIME) ? m_color : mix(m_color_from, m_color, unsigned(age * 256 / FADE_TIME));
 }
@@ -432,20 +434,102 @@ void systems_ui::draw_options(canvas &out) const
 }
 
 
-void systems_ui::draw(std::uint32_t *frame, int width, int height)
+// the words over the stage: whose turn it is, in the middle
+void systems_ui::draw_staged(canvas &out) const
 {
-	draw_scene(frame, width, height);
-	canvas out(frame, width, height);
+	float const wide = out.width() * 1080.0f / out.height(), middle = wide / 2;
 	if (skin.logo_picture)
 		out.picture(*skin.logo_picture, out.px(96), out.px(74) - skin.logo_picture->height / 2);
 	else
+		out.text(face::BOLD, 36, 96, 74, out.fit(face::BOLD, 36, m_logo, 700), skin.text);
+
+	system_tile const *const tile = selected();
+	if (!tile)
+		draw_nothing(out);
+	else
+	{
+		std::string const place = std::to_string(m_selected + 1) + say(" of ", " di ") + std::to_string(m_tiles.size());
+		out.text(face::REGULAR, 28, wide - 96 - out.text_width(face::REGULAR, 28, place), 74, place, skin.text, 200);
+
+		float const age = std::min(float(m_now - m_changed_at) / 260.0f, 1.0f), away = (1 - age) * (1 - age);
+		unsigned const alpha = unsigned(256 * (1 - away));
+		int size = 86;
+		while ((size > 54) && (out.text_width(face::BOLD, size, tile->name) > 1500))
+			size -= 8;
+		std::string const name = out.fit(face::BOLD, size, tile->name, 1700);
+		out.centered(face::BOLD, size, middle + 2, 885, name, skin.shade, alpha / 2);
+		out.centered(face::BOLD, size, middle, 881, name, skin.text, alpha);
+		std::string line;
+		for (std::size_t at = 0; at < tile->details.size(); )
+		{
+			// "Sega  1988"
+			std::size_t const end = std::min(tile->details.find("  ", at), tile->details.size());
+			if (end > at)
+				line.append(tile->details, at, end - at).append(", ");
+			at = end + 2;
+		}
+		line += m_searching ? std::string(say("looking for games...", "cerco i giochi...")) : (with_dots(tile->games, say(",", ".")) + ((tile->games == 1) ? say(" game", " gioco") : say(" games", " giochi")));
+		out.centered(face::REGULAR, 30, middle, 948, line, skin.text, 210 * alpha / 256);
+		if (!tile->installed)
+		{
+			std::string const words = tile->emulator + say(": not found on the console", ": non trovato sulla console");
+			float const w = out.text_width(face::BOLD, 26, words) + 40;
+			out.panel(middle - w / 2, 792, w, 46, 23, skin.star, alpha);
+			out.centered(face::BOLD, 26, middle, 815, words, skin.ink, alpha);
+		}
+	}
+
+	// the keys, in the middle too
+	struct entry { front_ui::key which; char const *name, *words; };
+	std::vector<entry> keys;
+	if (m_mode == mode::OPTIONS)
+		keys = { { front_ui::CROSS, nullptr, say("Change", "Cambia") }, { front_ui::CIRCLE, nullptr, say("Close", "Chiudi") } };
+	else
+	{
+		if (tile)
+			keys = { { front_ui::LEFT, nullptr, say("System", "Sistema") }, { front_ui::CROSS, nullptr, say("Open", "Apri") }, { front_ui::TRIANGLE, nullptr, say("Search every game", "Cerca fra tutti i giochi") } };
+		keys.push_back({ front_ui::CIRCLE, nullptr, say("Quit", "Esci") });
+		keys.push_back({ front_ui::OPTIONS, "OPTIONS", say("Options", "Opzioni") });
+	}
+	auto const go =
+			[&keys] (canvas &on, float x)
+			{
+				for (entry const &key : keys)
+				{
+					x = key.name ? draw_key_name(on, x, 1030, key.name) : (key.which == front_ui::LEFT) ? draw_arrows(on, x, 1030, true, true) : draw_button(on, x, 1030, key.which);
+					x = on.text(face::REGULAR, 27, x, 1030, key.words, skin.text, 225) + 34;
+				}
+				return x - 34;
+			};
+	canvas nowhere = out;
+	nowhere.band(0, 0);
+	go(out, middle - go(nowhere, 0) / 2);
+}
+
+
+void systems_ui::draw(std::uint32_t *frame, int width, int height)
+{
+	bool const staged = bool(m_stage);
+	if (staged)
+		m_stage(frame, width, height);
+	else
+		draw_scene(frame, width, height);
+	canvas out(frame, width, height);
+	if (staged)
+		draw_staged(out);
+	else if (skin.logo_picture)
+		out.picture(*skin.logo_picture, out.px(96), out.px(74) - skin.logo_picture->height / 2);
+	else
 		draw_logo(out, 96, 74, m_logo, 700);
-	draw_name(out);
-	draw_tiles(out);
-	draw_footer(out);
+	if (!staged)
+	{
+		draw_name(out);
+		draw_tiles(out);
+		draw_footer(out);
+	}
 
 	// the neighbours, so that they are there when wanted
-	if (!m_tiles.empty())
+	if (!staged && !m_tiles.empty())
 		for (unsigned const step : { 1U, unsigned(m_tiles.size()) - 1 })
 			m_scene(m_tiles[(m_selected + step) % m_tiles.size()].background);
 

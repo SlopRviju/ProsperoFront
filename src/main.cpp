@@ -19,6 +19,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -32,6 +33,7 @@
 namespace {
 
 constexpr unsigned WIDTH = 1920, HEIGHT = 1080;
+constexpr unsigned ROWS = 40;           // a thread puts on the screen at a time
 constexpr char const *HOMES[] = { "/data/prosperofront", "/download0/prosperofront" };
 
 std::FILE *g_file = nullptr;
@@ -224,6 +226,40 @@ bool launch(launch_request const &request, bool service, bool italian, std::stri
 //  start
 //============================================================
 
+// how even the frames are, for the log: a late one is seen as a jerk
+class pace
+{
+public:
+	~pace() { tell(); }
+
+	void frame(std::chrono::steady_clock::time_point start, std::chrono::steady_clock::time_point drawn, float stage, std::chrono::steady_clock::duration copy)
+	{
+		if (m_count && (start - m_last > std::chrono::milliseconds(20)))
+			m_late++;
+		m_last = start;
+		m_worst = std::max(m_worst, std::chrono::duration<float, std::milli>(drawn - start).count());
+		m_total += std::chrono::duration<float, std::milli>(drawn - start).count();
+		m_stage += stage;
+		m_copy += std::chrono::duration<float, std::milli>(copy).count();
+		if (++m_count == 3600)
+			tell();
+	}
+
+private:
+	void tell()
+	{
+		if (m_count)
+			log_line("frames: %u, %u late, %.1f ms to draw (%.1f of them the stage), %.1f at worst, %.1f to copy", m_count, m_late, double(m_total / m_count), double(m_stage / m_count), double(m_worst), double(m_copy / m_count));
+		m_count = m_late = 0;
+		m_worst = m_total = m_stage = m_copy = 0;
+	}
+
+	std::chrono::steady_clock::time_point m_last;
+	unsigned m_count = 0, m_late = 0;
+	float m_worst = 0, m_total = 0, m_stage = 0, m_copy = 0;
+};
+
+
 // what is in a folder and in those inside it, by path
 void read_tree(std::string const &folder, std::string const &name, std::map<std::string, std::string> &files)
 {
@@ -248,18 +284,21 @@ app_files read_files(std::string &service)
 	for (file_entry const &entry : list_folder("/app0/backgrounds"))
 		if (!entry.folder && ((file_extension(entry.name) == "jpg") || (file_extension(entry.name) == "png")))
 			read_file("/app0/backgrounds/" + entry.name, files.backgrounds[file_stem(entry.name)]);
+	for (file_entry const &entry : list_folder("/app0/consoles"))
+		if (!entry.folder && (file_extension(entry.name) == "png"))
+			read_file("/app0/consoles/" + entry.name, files.consoles[file_stem(entry.name)]);
 	read_file("/app0/mame.tsv", files.mame);
 	read_file("/app0/service.elf", service);
 	read_tree("/app0/themes", "", files.themes);
 	read_file("/app0/icon0.png", files.icon);
-	log_line("%u definitions, %u backgrounds, %u files of themes, %u bytes of MAME's list, %u of service", unsigned(files.emulators.size()), unsigned(files.backgrounds.size()), unsigned(files.themes.size()), unsigned(files.mame.size()), unsigned(service.size()));
+	log_line("%u definitions, %u backgrounds, %u consoles, %u files of themes, %u bytes of MAME's list, %u of service", unsigned(files.emulators.size()), unsigned(files.backgrounds.size()), unsigned(files.consoles.size()), unsigned(files.themes.size()), unsigned(files.mame.size()), unsigned(service.size()));
 	return files;
 }
 
 
 void run()
 {
-	log_line("version 1.1, process %d", int(getpid()));
+	log_line("version 1.3, process %d", int(getpid()));
 	std::string program;
 	app_files files = read_files(program);
 
@@ -303,13 +342,19 @@ void run()
 		}
 
 		front_pads const pads;
+		pace even;
 		auto const frame = std::make_unique<std::uint32_t[]>(std::size_t(WIDTH) * HEIGHT);
 		for (bool going = true; going; )
 		{
 			auto const start = std::chrono::steady_clock::now();
 			app::action const action = front.update(pads.held(), std::uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(start.time_since_epoch()).count()));
 			front.draw(frame.get(), int(WIDTH), int(HEIGHT));
-			display->present(frame.get());
+			auto const drawn = std::chrono::steady_clock::now();
+			display->begin();
+			auto const copying = std::chrono::steady_clock::now();
+			front.pool().run(HEIGHT / ROWS, [display, &frame] (unsigned band, unsigned) { display->put(band * ROWS, ROWS, frame.get() + std::size_t(band) * ROWS * WIDTH); });
+			even.frame(start, drawn, front.scene() ? front.scene()->milliseconds() : 0, std::chrono::steady_clock::now() - copying);
+			display->flip();
 			if (action == app::action::EXIT)
 				going = false;
 			else if (action == app::action::LAUNCH)

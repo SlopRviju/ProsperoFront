@@ -27,10 +27,22 @@ constexpr char const *LIBRETRO = "https://raw.githubusercontent.com/libretro-thu
 
 constexpr std::size_t MAX_JSON = 2U << 20;
 constexpr std::size_t MAX_PICTURE = 24U << 20;
-constexpr std::size_t KEEP_PICTURES = 24;
+constexpr std::size_t MAX_VIDEO = 96U << 20;
+constexpr std::size_t KEEP_PICTURES = 90;
+constexpr int ONLY_THERE = 1;              // as the width of a video: to have it on the console, not to read it
 
-constexpr auto SETTLE_TIME = std::chrono::milliseconds(300);
-constexpr auto OFFLINE_TIME = std::chrono::seconds(60);
+constexpr auto SETTLE_TIME = std::chrono::milliseconds(150);
+constexpr auto ARCADEDB_TIME = std::chrono::milliseconds(100);  // between two requests
+constexpr auto ARCADEDB_CALM = std::chrono::milliseconds(700);  // for what is not the selected game's
+
+// a server hangs up now and then: asked again at once, and only after a few
+// failures in a row left alone, longer each time
+constexpr std::chrono::milliseconds TRY_AGAIN[] = { std::chrono::milliseconds(300), std::chrono::milliseconds(1200) };
+constexpr std::chrono::seconds OFFLINE_TIMES[] = { std::chrono::seconds(5), std::chrono::seconds(20), std::chrono::seconds(60) };
+
+// in the place of what does not exist.  An empty file was left by versions
+// that took some failures for an answer: that is asked for once more.
+constexpr char const *NOT_THERE = "-";
 
 struct shot_names
 {
@@ -40,13 +52,14 @@ struct shot_names
 	bool screen;                        // a screenshot: goes in a television's proportions
 };
 
-constexpr shot_names SHOTS[unsigned(front_shot::COUNT)] = {
+constexpr shot_names SHOTS[unsigned(front_shot::COUNT) + 1] = {
 		{ "snap",    "url_image_ingame",  "Named_Snaps",    true },
 		{ "title",   "url_image_title",   "Named_Titles",   true },
 		{ "marquee", "url_image_marquee", nullptr,          false },
 		{ "cabinet", "url_image_cabinet", nullptr,          false },
 		{ "flyer",   "url_image_flyer",   nullptr,          false },
-		{ "box",     nullptr,             "Named_Boxarts",  false } };
+		{ "box",     nullptr,             "Named_Boxarts",  false },
+		{ "video",   "url_video_shortplay", nullptr,        false } };
 
 
 // ArcadeDB sends its texts gzipped, asked or not
@@ -133,6 +146,7 @@ pictures::~pictures()
 	{
 		std::lock_guard<std::mutex> guard(m_lock);
 		m_stop = true;
+		m_abandon = true;
 	}
 	m_wake.notify_all();
 	m_thread.join();
@@ -147,42 +161,58 @@ void pictures::set_sources(std::map<std::string, picture_source> sources)
 
 
 //============================================================
-//  get - called by the screen every frame
+//  what the screen asks for, every frame
 //============================================================
 
-front_card pictures::get(front_game const &game, front_shot shot, int max_width, int max_height)
+pictures::request pictures::make_request(front_game const &game, front_shot shot, int max_width, int max_height)
 {
 	std::string const &key = game.key();
 	std::string::size_type const colon = key.find(':');
-	request what{ key, game.art, game.file, game.title, (colon == std::string::npos) ? std::string() : key.substr(colon + 1), game.vertical, game.kind == front_kind::HANDHELD, shot, max_width, max_height };
-	front_card card;
+	return { key, game.art, game.file, game.title, (colon == std::string::npos) ? std::string() : key.substr(colon + 1), game.vertical, game.kind == front_kind::HANDHELD, shot, true, max_width, max_height };
+}
 
-	std::lock_guard<std::mutex> guard(m_lock);
+
+// with the lock held, like all that follow until run()
+pictures::picture &pictures::entry(request const &what)
+{
 	auto found = std::find_if(m_pictures.begin(), m_pictures.end(), [&what] (picture const &p) { return p.what == what; });
-	bool const again = (found != m_pictures.end()) && (clock::now() >= found->retry_at);
-	if (again)
-		found->retry_at = clock::time_point::max();
 	if (found == m_pictures.end())
 	{
 		m_pictures.emplace_front();
 		m_pictures.front().what = what;
 		if (m_pictures.size() > KEEP_PICTURES)
 			m_pictures.pop_back();
-		found = m_pictures.begin();
+		m_wake.notify_all();
+		return m_pictures.front();
 	}
-	else
-		m_pictures.splice(m_pictures.begin(), m_pictures, found);
+	m_pictures.splice(m_pictures.begin(), m_pictures, found);
+	found->what.network = what.network;
+	if (clock::now() >= found->retry_at)
+	{
+		found->retry_at = clock::time_point::max();
+		found->next = step::NETWORK;
+		m_wake.notify_all();
+	}
+	return *found;
+}
 
-	// ask when the selection changes, or when it is time to try again
-	if (again || !(m_wanted == what))
+
+front_card pictures::get(front_game const &game, front_shot shot, int max_width, int max_height)
+{
+	request what = make_request(game, shot, max_width, max_height);
+	front_card card;
+
+	std::lock_guard<std::mutex> guard(m_lock);
+	picture const &p = entry(what);
+	if (!(m_wanted == what))
 	{
 		m_wanted = std::move(what);
-		m_pending = true;
+		m_wanted_since = clock::now();
 		m_wake.notify_all();
 	}
 
-	card.state = found->state;
-	card.image = found->image;
+	card.state = p.state;
+	card.image = p.image;
 	if (game.art == "mame")
 	{
 		auto const about = m_descriptions.find(game.file);
@@ -196,6 +226,112 @@ front_card pictures::get(front_game const &game, front_shot shot, int max_width,
 }
 
 
+front_card pictures::look(front_game const &game, front_shot shot, int max_width, int max_height, bool network)
+{
+	request what = make_request(game, shot, max_width, max_height);
+	what.network = network;
+	front_card card;
+	std::lock_guard<std::mutex> guard(m_lock);
+	picture const &p = entry(what);
+	card.state = p.state;
+	card.image = p.image;
+	m_gathering.push_back(std::move(what));
+	return card;
+}
+
+
+std::shared_ptr<std::string const> pictures::video(front_game const &game, front_card::picture &state)
+{
+	request what = make_request(game, front_shot::COUNT, 0, 0);
+	std::lock_guard<std::mutex> guard(m_lock);
+	picture const &p = entry(what);
+	state = p.state;
+	m_gathering.push_back(std::move(what));
+	return p.video;
+}
+
+
+void pictures::expect_video(front_game const &game)
+{
+	request what = make_request(game, front_shot::COUNT, ONLY_THERE, 0);
+	std::lock_guard<std::mutex> guard(m_lock);
+	entry(what);
+	m_gathering.push_back(std::move(what));
+}
+
+
+void pictures::end_frame()
+{
+	std::lock_guard<std::mutex> guard(m_lock);
+	bool const same = (m_gathering.size() == m_around.size()) && std::equal(m_gathering.begin(), m_gathering.end(), m_around.begin(), [] (request const &a, request const &b) { return (a == b) && (a.network == b.network); });
+	if (!same)
+	{
+		m_around.swap(m_gathering);
+		// videos are large: kept only while they are looked at
+		m_pictures.remove_if([this] (picture const &p) { return (p.what.shot == front_shot::COUNT) && !is_asked(p.what); });
+		if (!m_downloading.empty() && std::none_of(m_around.begin(), m_around.end(), [this] (request const &r) { return (r.shot == front_shot::COUNT) && (r.id == m_downloading); }))
+			m_abandon = true;
+		m_wake.notify_all();
+	}
+	// another game's video, fetched ahead of time, makes way
+	if (!m_downloading.empty() && (m_downloading != m_wanted.id) && is_waiting())
+		m_abandon = true;
+	m_gathering.clear();
+}
+
+
+bool pictures::is_asked(request const &what) const
+{
+	return (m_wanted == what) || std::any_of(m_around.begin(), m_around.end(), [&what] (request const &r) { return r == what; });
+}
+
+
+// what to do next: the console first, for all of them, and the selected game
+// before those around it
+bool pictures::choose(request &what, step &where)
+{
+	for (step const wanted : { step::CONSOLE, step::NETWORK })
+	{
+		auto const waits =
+				[this, wanted, &what, &where] (request const &asked)
+				{
+					for (picture &p : m_pictures)
+						if (p.what == asked)
+						{
+							if ((p.next != wanted) || ((wanted == step::NETWORK) && !asked.network))
+								return false;
+							p.next = step::NOTHING;
+							what = asked;
+							where = wanted;
+							return true;
+						}
+					return false;
+				};
+		if (!m_wanted.id.empty() && waits(m_wanted))
+			return true;
+		// the selected game's, then what only dresses its cabinet, then the others'
+		auto const turn = [this] (request const &asked) { return (asked.id != m_wanted.id) ? 2 : ((asked.shot == front_shot::TITLE) || (asked.shot == front_shot::FLYER)) ? 1 : 0; };
+		for (int const now : { 0, 1, 2 })
+			for (request const &asked : m_around)
+				if ((turn(asked) == now) && waits(asked))
+					return true;
+	}
+	return false;
+}
+
+
+// the selected game has something to download
+bool pictures::is_waiting() const
+{
+	return std::any_of(m_around.begin(), m_around.end(),
+			[this] (request const &asked)
+			{
+				return asked.network && (asked.id == m_wanted.id)
+						&& std::any_of(m_pictures.begin(), m_pictures.end(), [&asked] (picture const &p) { return (p.what == asked) && (p.next == step::NETWORK); });
+			});
+}
+
+
 //============================================================
 //  the working thread
 //============================================================
@@ -205,21 +341,24 @@ void pictures::run()
 	std::unique_lock<std::mutex> guard(m_lock);
 	while (!m_stop)
 	{
-		if (!m_pending)
+		request what;
+		step where;
+		if (!choose(what, where))
 		{
 			m_wake.wait(guard);
 			continue;
 		}
-		m_pending = false;
-		request const what = m_wanted;
 		guard.unlock();
-		work(what);
+		if (where == step::CONSOLE)
+			search(what);
+		else
+			fetch(what);
 		guard.lock();
 	}
 }
 
 
-void pictures::publish(request const &what, front_card::picture state, std::shared_ptr<front_image const> image)
+void pictures::publish(request const &what, front_card::picture state, std::shared_ptr<front_image const> image, step next, std::shared_ptr<std::string const> video)
 {
 	std::lock_guard<std::mutex> guard(m_lock);
 	for (picture &p : m_pictures)
@@ -228,21 +367,33 @@ void pictures::publish(request const &what, front_card::picture state, std::shar
 		{
 			p.state = state;
 			p.image = std::move(image);
-			p.retry_at = (state == front_card::picture::OFFLINE) ? (clock::now() + OFFLINE_TIME) : clock::time_point::max();
+			p.video = std::move(video);
+			p.next = next;
+			p.retry_at = (state == front_card::picture::OFFLINE) ? std::max(m_offline_until, clock::now() + OFFLINE_TIMES[0]) : clock::time_point::max();
 			break;
 		}
 	}
 }
 
 
-// waits until the selection has stayed on [what] for a moment
+// nobody waits for it any more: it is asked for when they come back
+void pictures::again_later(request const &what)
+{
+	std::lock_guard<std::mutex> guard(m_lock);
+	for (picture &p : m_pictures)
+		if (p.what == what)
+			p.next = step::NETWORK;
+}
+
+
+// waits until the selection has stayed where it is for a moment
 bool pictures::settled(request const &what)
 {
 	std::unique_lock<std::mutex> guard(m_lock);
-	clock::time_point const until = clock::now() + SETTLE_TIME;
-	while (!m_stop && (m_wanted == what))
-		if (m_wake.wait_until(guard, until) == std::cv_status::timeout)
-			return !m_stop && (m_wanted == what);
+	clock::time_point const since = m_wanted_since;
+	while (!m_stop && is_asked(what) && (m_wanted_since == since))
+		if (m_wake.wait_until(guard, since + SETTLE_TIME) == std::cv_status::timeout)
+			return !m_stop && is_asked(what) && (m_wanted_since == since);
 	return false;
 }
 
@@ -286,7 +437,7 @@ std::shared_ptr<front_image const> pictures::prepare(request const &what, std::s
 	if (!image)
 		return nullptr;
 	double ratio = double(image->width) / image->height;
-	if (SHOTS[unsigned(what.shot)].screen && (ratio < 2.0) && !what.natural)
+	if (SHOTS[unsigned(what.shot)].screen && (ratio < 3.0) && !what.natural)
 		ratio = what.vertical ? (3.0 / 4.0) : (4.0 / 3.0);
 	int width = what.max_width, height = int(std::lround(what.max_width / ratio));
 	if (height > what.max_height)
@@ -319,39 +470,75 @@ std::shared_ptr<front_image const> pictures::find(request const &what, bool &kno
 			continue;
 		if (auto image = prepare(what, data))
 			return image;
-		known_missing = known_missing || !i;    // empty, or nothing we can show
+		known_missing = known_missing || (!i && !data.empty());     // a note, or nothing we can show
 	}
 	return nullptr;
 }
 
 
+// a file as it is: whether it can be played is seen when it is
+std::shared_ptr<std::string const> pictures::find_video(request const &what, bool &known_missing)
+{
+	auto data = std::make_shared<std::string>();
+	std::string const path = cache_path(what, ".mp4");
+	known_missing = false;
+	if (!is_file(path))
+		return nullptr;
+	if (what.max_width == ONLY_THERE)
+		return data;
+	if (!read_file(path, *data, MAX_VIDEO))
+	{
+		log_line("video: %s cannot be read, or is larger than %u MB", path.c_str(), unsigned(MAX_VIDEO >> 20));
+		known_missing = true;
+		return nullptr;
+	}
+	known_missing = *data == NOT_THERE;
+	return (known_missing || data->empty()) ? nullptr : data;
+}
+
+
 pictures::result pictures::download(std::string const &url, std::size_t limit, std::string &data)
 {
+	bool const arcadedb = !url.compare(0, std::strlen(ARCADEDB), ARCADEDB);
+	for (std::size_t attempt = 0; ; attempt++)
 	{
-		std::lock_guard<std::mutex> guard(m_lock);
-		if (clock::now() < m_offline_until)
-			return result::OFFLINE;
-	}
-	int status = 0;
-	std::string error;
-	data.clear();
-	bool const answered = m_fetch && m_fetch(url, limit, m_stop, status, data, error);
-	if (!answered || (status >= 500) || (status == 429))
-	{
-		if (!m_stop)
 		{
-			log_line("pictures: %s: %s (HTTP %d)", url.c_str(), error.empty() ? "refused" : error.c_str(), status);
-			std::lock_guard<std::mutex> guard(m_lock);
-			m_offline_until = clock::now() + OFFLINE_TIME;
+			std::unique_lock<std::mutex> guard(m_lock);
+			if (clock::now() < m_offline_until)
+				return result::OFFLINE;
+			// a small server: one thing at a time, and not in a hurry
+			clock::time_point next = arcadedb ? (m_asked_arcadedb + (m_calm ? ARCADEDB_CALM : ARCADEDB_TIME)) : clock::now();
+			if (attempt)
+				next = std::max(next, clock::now() + TRY_AGAIN[attempt - 1]);
+			m_wake.wait_until(guard, next, [this] () { return bool(m_abandon); });
+			if (m_abandon)
+				return result::OFFLINE;
+			if (arcadedb)
+				m_asked_arcadedb = clock::now();
 		}
-		return result::OFFLINE;
-	}
-	if ((status != 200) || !gunzip(data, limit))
-	{
+		int status = 0;
+		std::string error;
 		data.clear();
-		return result::NOTHING;
+		bool const answered = m_fetch && m_fetch(url, limit, m_abandon, status, data, error);
+		if (!answered && m_abandon)
+			return result::OFFLINE;
+		bool const nothing = answered && ((status == 404) || (status == 410));
+		if (nothing || (answered && (status == 200) && gunzip(data, limit)))
+		{
+			std::lock_guard<std::mutex> guard(m_lock);
+			m_failures = 0;
+			if (nothing)
+				data.clear();
+			return nothing ? result::NOTHING : result::FOUND;
+		}
+		log_line("pictures: %s: %s (HTTP %d)", url.c_str(), !error.empty() ? error.c_str() : (status == 200) ? "damaged" : "refused", status);
+		if (attempt == std::size(TRY_AGAIN))
+			break;
 	}
-	return result::FOUND;
+	data.clear();
+	std::lock_guard<std::mutex> guard(m_lock);
+	m_offline_until = clock::now() + OFFLINE_TIMES[std::min<std::size_t>(m_failures++, std::size(OFFLINE_TIMES) - 1)];
+	return result::OFFLINE;
 }
 
 
@@ -370,31 +557,44 @@ pictures::result pictures::describe(std::string const &rom, bool from_network, d
 	std::string const folder = m_home + "/media/mame/info";
 	std::string const path = folder + "/" + rom + (m_italian ? "_it.json" : "_en.json");
 	std::string data;
-	if (!read_file(path, data, MAX_JSON))
+	rapidjson::Document document;
+	auto const understood =
+			[&data, &document] ()
+			{
+				// the server leaves raw control characters in its texts
+				for (char &ch : data)
+					if (static_cast<unsigned char>(ch) < 0x20)
+						ch = ' ';
+				document.Parse(data.data(), data.size());
+				return !document.HasParseError() && document.IsObject() && document.HasMember("result") && document["result"].IsArray();
+			};
+	if (!read_file(path, data, MAX_JSON) || !understood())
 	{
 		if (!from_network)
 			return result::NOTHING;
 		std::string const url = std::string(ARCADEDB) + "service_scraper.php?ajax=query_mame&lang=" + (m_italian ? "it" : "en") + "&game_name=" + escape(rom);
-		if (download(url, MAX_JSON, data) == result::OFFLINE)
+		result const answer = download(url, MAX_JSON, data);
+		if (answer == result::OFFLINE)
+			return answer;
+		if (answer == result::NOTHING)
+			data = "{\"result\":[]}";
+		std::string const kept = data;
+		if (!understood())
+		{
+			log_line("pictures: %s: not a description", url.c_str());
 			return result::OFFLINE;
+		}
 		make_folder(folder);
-		if (!write_file(path, data))
+		if (!write_file(path, kept))
 			log_line("pictures: cannot write %s", path.c_str());
 	}
 	about.known = true;
 
-	// the server leaves raw control characters in its texts
-	for (char &ch : data)
-		if (static_cast<unsigned char>(ch) < 0x20)
-			ch = ' ';
-	rapidjson::Document document;
-	document.Parse(data.data(), data.size());
-	if (!document.HasParseError() && document.IsObject())
 	{
-		auto const list = document.FindMember("result");
-		if ((list != document.MemberEnd()) && list->value.IsArray() && !list->value.Empty() && list->value[0].IsObject())
+		rapidjson::Value const &list = document["result"];
+		if (!list.Empty() && list[0].IsObject())
 		{
-			auto const &game = list->value[0];
+			auto const &game = list[0];
 			auto const text =
 					[&game] (char const *name) -> std::string
 					{
@@ -407,9 +607,10 @@ pictures::result pictures::describe(std::string const &rom, bool from_network, d
 					};
 			about.genre = text("genre");
 			about.players = text("players");
+			about.parent = text("cloneof");
 			if (about.players == "0")
 				about.players.clear();
-			for (unsigned i = 0; i < unsigned(front_shot::COUNT); i++)
+			for (unsigned i = 0; i <= unsigned(front_shot::COUNT); i++)
 			{
 				if (!SHOTS[i].field)
 					continue;
@@ -432,8 +633,16 @@ pictures::result pictures::ask_arcadedb(request const &what, std::string &data)
 	description about;
 	if (describe(what.file, true, about) == result::OFFLINE)
 		return result::OFFLINE;
-	std::string const &url = about.addresses[unsigned(what.shot)];
-	return url.empty() ? result::NOTHING : download(url, MAX_PICTURE, data);
+	std::string url = about.addresses[unsigned(what.shot)];
+	// a variant without a picture of its own came in the same cabinet
+	if (url.empty() && !about.parent.empty() && (about.parent != what.file))
+	{
+		description original;
+		if (describe(about.parent, true, original) == result::OFFLINE)
+			return result::OFFLINE;
+		url = original.addresses[unsigned(what.shot)];
+	}
+	return url.empty() ? result::NOTHING : download(url, (what.shot == front_shot::COUNT) ? MAX_VIDEO : MAX_PICTURE, data);
 }
 
 
@@ -481,33 +690,63 @@ pictures::result pictures::ask_libretro(request const &what, std::string &data)
 }
 
 
-void pictures::work(request const &what)
+// on the console
+void pictures::search(request const &what)
 {
-	bool const mame = what.art == "mame";
+	bool const mame = what.art == "mame", video = what.shot == front_shot::COUNT;
 	description about;
 	if (mame)
 		describe(what.file, false, about);
 
 	bool known_missing = false;
-	std::shared_ptr<front_image const> image = find(what, known_missing);
-	if (image)
-		publish(what, front_card::picture::READY, image);
-	else if (known_missing || !m_download)
-		publish(what, front_card::picture::MISSING, nullptr);
-	if (!m_download || ((!mame || about.known) && (image || known_missing)))
-		return;
+	std::shared_ptr<front_image const> image;
+	std::shared_ptr<std::string const> film;
+	if (video)
+		film = find_video(what, known_missing);
+	else
+		image = find(what, known_missing);
+	bool const there = image || film;
+	// its description may still be wanted when the picture is not
+	bool const more = m_download && (video ? (mame && !there && !known_missing) : ((mame && !about.known) || (!there && !known_missing)));
+	publish(what, there ? front_card::picture::READY : (known_missing || !more) ? front_card::picture::MISSING : front_card::picture::LOADING, image, more ? step::NETWORK : step::NOTHING, film);
+}
 
-	// a picture nobody waits for any more is asked for when they come back
-	if (!settled(what))
+
+// from the network
+void pictures::fetch(request const &what)
+{
+	bool const mame = what.art == "mame", video = what.shot == front_shot::COUNT;
+	if (!m_download)
 	{
 		std::lock_guard<std::mutex> guard(m_lock);
-		if (!image && !known_missing)
-			m_pictures.remove_if([&what] (picture const &p) { return p.what == what; });
+		for (picture &p : m_pictures)
+			if ((p.what == what) && (p.state != front_card::picture::READY))
+				p.state = front_card::picture::MISSING;
 		return;
 	}
+	if (!settled(what))
+	{
+		again_later(what);
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> guard(m_lock);
+		m_calm = what.id != m_wanted.id;
+		m_abandon = bool(m_stop);
+		m_downloading = video ? what.id : std::string();
+	}
+
+	// another size of it may have come in the meantime
+	bool known_missing = false;
+	std::shared_ptr<front_image const> image;
+	if (!video)
+		image = find(what, known_missing);
 	if (image || known_missing)
 	{
-		describe(what.file, true, about);
+		description about;
+		if (mame)
+			describe(what.file, true, about);
+		publish(what, image ? front_card::picture::READY : front_card::picture::MISSING, image);
 		return;
 	}
 
@@ -515,17 +754,37 @@ void pictures::work(request const &what)
 	result answer = mame ? ask_arcadedb(what, data) : ask_serial(what, data);
 	if (!mame && (answer == result::NOTHING))
 		answer = ask_libretro(what, data);
+	{
+		std::lock_guard<std::mutex> guard(m_lock);
+		m_downloading.clear();
+	}
 	if (answer == result::OFFLINE)
 	{
-		publish(what, front_card::picture::OFFLINE, nullptr);
+		if (m_abandon)
+			again_later(what);
+		else
+			publish(what, front_card::picture::OFFLINE, nullptr);
+		return;
+	}
+	std::string const path = cache_path(what, video ? ".mp4" : ".png");
+	make_folder(path.substr(0, path.rfind('/')));
+	if (video)
+	{
+		bool const there = !data.empty();
+		if (!write_file(path, there ? data : std::string(NOT_THERE)))
+			log_line("video: cannot write %s", path.c_str());
+		publish(what, there ? front_card::picture::READY : front_card::picture::MISSING, nullptr, step::NOTHING, (there && (what.max_width != ONLY_THERE)) ? std::make_shared<std::string const>(std::move(data)) : nullptr);
 		return;
 	}
 	image = prepare(what, data);
-	if (!image)
-		data.clear();                   // kept empty, so as not to ask again
-	std::string const path = cache_path(what, ".png");
-	make_folder(path.substr(0, path.rfind('/')));
-	if (!write_file(path, data))
+	if (!image && !data.empty())
+	{
+		// not a picture: perhaps the next time
+		log_line("pictures: %s: what came is not a picture", path.c_str());
+		publish(what, front_card::picture::MISSING, nullptr);
+		return;
+	}
+	if (!write_file(path, image ? data : std::string(NOT_THERE)))
 		log_line("pictures: cannot write %s", path.c_str());
 	publish(what, image ? front_card::picture::READY : front_card::picture::MISSING, image);
 }

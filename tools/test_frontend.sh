@@ -15,6 +15,8 @@ MAME_SRC="${MAME_SRC:-$PS5_WORK/mame}"
 CXX="${CXX:-$(command -v clang++-18 || command -v clang++)}"
 SHARED="$PROJECT/src/osd/ps5"
 OUT="$PS5_WORK/frontend/test"
+FFMPEG="$PS5_WORK/ext/ffmpeg"
+[[ -f "$FFMPEG/pc/libavcodec/libavcodec.a" ]] || bash "$FRONTEND/tools/build_ffmpeg.sh" pc
 mkdir -p "$OUT"
 
 [[ -f "$PS5_WORK/frontend/mame.tsv" ]] || python3 "$FRONTEND/tools/make_games.py" "$MAME_SRC" "$PS5_WORK/frontend/mame.tsv"
@@ -36,7 +38,7 @@ if [[ ! -f "$MAME_LIB" ]]; then
 	ar rcs "$MAME_LIB" "$OUT"/mame/*.o
 fi
 
-sources=("$FRONTEND"/test/{test,make_chd}.cpp "$FRONTEND"/src/{app,chd,disc,files,image,library,pictures,scenes,systems,themes}.cpp "$SHARED"/{ps5ui,ps5draw,ps5settings,ps5catalog}.cpp)
+sources=("$FRONTEND"/test/{test,make_chd,make_mp4}.cpp "$FRONTEND"/src/{app,chd,disc,files,image,library,models,pictures,places,scenes,solid,stage,systems,themes,video}.cpp "$SHARED"/{ps5ui,ps5draw,ps5settings,ps5catalog}.cpp)
 build() # <name> <options>
 {
 	local name="$1" objects=() jobs=(); shift
@@ -44,15 +46,25 @@ build() # <name> <options>
 	for source in "${sources[@]}"; do
 		local object="$OUT/$name/$(basename "$source" .cpp).o"
 		objects+=("$object")
+		# newer than its source and every header of ours: nothing to do
+		[[ ! -f "$object" || "$object" -ot "$source" || -n "$(find "$FRONTEND/src" "$SHARED" "$OUT/ps5font.h" -name '*.h' -newer "$object" -print -quit)" ]] || continue
 		local headers=()
 		[[ "$object" != *chd.o ]] || headers=(-w -DLSB_FIRST -I "$MAME_SRC/src/lib/util" -I "$MAME_SRC/src/osd")
-		"$CXX" -std=c++20 -Wall -Wextra -Wno-unused-parameter "$@" "${headers[@]}" -I "$OUT" -I "$FRONTEND/src" -I "$SHARED" -isystem "$MAME_SRC/3rdparty" -c "$source" -o "$object" & jobs+=($!)
+		"$CXX" -std=c++20 -Wall -Wextra -Wno-unused-parameter "$@" "${headers[@]}" -I "$OUT" -I "$FRONTEND/src" -I "$SHARED" -isystem "$MAME_SRC/3rdparty" -isystem "$FFMPEG/source" -isystem "$FFMPEG/pc" -c "$source" -o "$object" & jobs+=($!)
 	done
-	for job in "${jobs[@]}"; do wait "$job"; done
-	"$CXX" "$@" "${objects[@]}" "$MAME_LIB" -Wl,--wrap=FLAC__stream_decoder_process_single -lz -lpthread -o "$OUT/$name/test"
+	for job in ${jobs[@]+"${jobs[@]}"}; do wait "$job"; done
+	"$CXX" "$@" "${objects[@]}" "$MAME_LIB" "$FFMPEG"/pc/lib{avformat/libavformat,avcodec/libavcodec,avutil/libavutil}.a -Wl,--wrap=FLAC__stream_decoder_process_single -lz -lpthread -o "$OUT/$name/test"
 }
 
 root="$(mktemp -d)"
 trap 'rm -rf "$root"' EXIT
+mkdir "$root"/{looks,rest}
 build "${CHECK:-address}" -O1 -g -fsanitize="${CHECK:-address},undefined"
-"$OUT/${CHECK:-address}/test" "$root" "$FRONTEND" "$PS5_WORK/frontend/mame.tsv" "$FRONTEND/backgrounds" ${1:+"$1"}
+# the two halves at the same time, each with a console of its own
+jobs=() failed=0
+for part in looks rest; do
+	"$OUT/${CHECK:-address}/test" "$root/$part" "$FRONTEND" "$PS5_WORK/frontend/mame.tsv" "$FRONTEND/backgrounds" "${1:-}" "$part" >"$root/$part.log" 2>&1 & jobs+=($!)
+done
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+cat "$root"/{looks,rest}.log
+exit "$failed"

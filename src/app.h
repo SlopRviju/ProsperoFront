@@ -16,6 +16,7 @@
 #include "library.h"
 #include "pictures.h"
 #include "scenes.h"
+#include "stage.h"
 #include "systems.h"
 #include "themes.h"
 
@@ -39,6 +40,7 @@ struct app_files
 	std::map<std::string, std::string> backgrounds; // pictures by name
 	std::string mame;                               // tools/make_games.py's list
 	std::map<std::string, std::string> themes;      // their files, as "<theme>/<file>"
+	std::map<std::string, std::string> consoles;    // photographs without what is around them, by name
 	std::string icon;                               // the title's own, for the home screen
 };
 
@@ -75,9 +77,12 @@ public:
 
 	// for the tests
 	bool scanning() const { return m_scan.valid(); }
+	void watch_every(unsigned milliseconds) { m_watch_every = milliseconds; }
 	systems_ui const &systems() const { return m_systems; }
 	front_ui const &games() const { return m_games; }
 	bool in_games() const { return !m_open.empty(); }
+	ps5_pool &pool() { return m_stage ? m_stage->pool() : *m_pool; }
+	stage *scene() const { return m_stage.get(); }  // with a theme that has one
 	library const &found() const { return *m_library; }
 
 private:
@@ -86,8 +91,9 @@ private:
 		bool download = true;
 		bool come_back = true;
 		std::string language = "auto";
-		std::string theme;              // none when empty
+		std::string theme = "3d";       // none when empty
 		bool icon = true;               // the theme's on the home screen too
+		bool videos = true;             // of the selected game, with a stage
 	};
 
 	bool italian() const { return (m_settings.language == "auto") ? m_console_italian : (m_settings.language == "it"); }
@@ -97,8 +103,14 @@ private:
 	void build();                       // everything whose words depend on the language
 	void start_scan();
 	void finish_scan();
+	std::unique_ptr<library> read_library(bool words, std::atomic<bool> const &stop) const;
+	void take_library(std::unique_ptr<library> found);
+	void start_watch();                 // for games copied while we are open
+	void stop_watch();
+	void take_news();
 	void make_tiles();
 	void make_options();
+	void set_stage();
 	void change_option(unsigned index);
 	void next_theme(int direction);
 	void use_theme();
@@ -107,6 +119,9 @@ private:
 	void show_credits();
 	void show_information();
 	void open(std::string const &id, bool search);
+	std::vector<front_game> list_of(std::string const &id) const;
+	void prepare_list();                // of the selected system, before it is opened
+	void drop_list();
 	void close();
 	void toggle_favourite();
 	void prepare_launch();
@@ -131,12 +146,24 @@ private:
 
 	pictures m_pictures;
 	scenes m_scenes;
+	std::unique_ptr<stage> m_stage;
+	std::vector<int> m_option_ids;      // what each row of the options is
+	std::uint64_t m_now = 0;
+	std::uint64_t m_leaving_at = 0;     // the flight to a game has begun
 	systems_ui m_systems;
 	front_ui m_games;
 
 	std::unique_ptr<library> m_library;
 	std::atomic<bool> m_stop{ false };
 	std::future<std::unique_ptr<library> > m_scan;
+	std::atomic<unsigned> m_watch_every{ 3000 };        // milliseconds
+	std::atomic<bool> m_watch_stop{ false };
+	std::future<std::unique_ptr<library> > m_watch;     // ready when there is something new
+	std::uint64_t m_pressed_at = 0;
+	std::future<front_ui::game_list> m_ahead;   // a list being put in order; looks at the library
+	std::string m_ahead_id, m_near;     // which, and the system it is waiting on
+	std::uint64_t m_near_since = 0;
+	bool m_tiles_old = true;            // games were played, or are favourites now
 	std::string m_open_later;           // a list to open once the games are known
 	std::vector<std::string> m_problems;
 
@@ -151,6 +178,7 @@ private:
 	ps5_video_settings m_video;         // as they are there
 	launch_request m_launch;
 	bool m_launching = false;
+	std::unique_ptr<ps5_pool> m_pool;   // to draw with, when there is no stage
 };
 
 #endif // PROSPEROFRONT_APP_H

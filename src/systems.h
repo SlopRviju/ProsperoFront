@@ -56,6 +56,9 @@ public:
 	void set_italian(bool italian) { m_italian = italian; }
 	void set_logo(std::string logo) { m_logo = std::move(logo); }
 	void repaint();
+	// draws all that is behind the words, every frame: the photographs and
+	// the row of tiles give way to it
+	void set_stage(std::function<void (std::uint32_t *frame, int width, int height)> stage) { m_stage = std::move(stage); }
 	bool select(std::string const &id);
 	void show_message(std::string title, std::string text);
 	void add_page(std::string title, std::string text) { m_pages.emplace_back(std::move(title), std::move(text)); }   // after the message
@@ -64,6 +67,7 @@ public:
 	void draw(std::uint32_t *frame, int width, int height);
 	void resume() { m_held = ~0U; }
 
+	unsigned place() const { return m_selected; }
 	system_tile const *selected() const { return m_tiles.empty() ? nullptr : &m_tiles[m_selected]; }
 	unsigned option() const { return m_option; }
 	int direction() const { return m_direction; }    // -1 for the value before
@@ -80,10 +84,12 @@ private:
 	void draw_tiles(front_draw::canvas &out) const;
 	void draw_footer(front_draw::canvas &out) const;
 	void draw_options(front_draw::canvas &out) const;
+	void draw_staged(front_draw::canvas &out) const;
 	char const *say(char const *english, char const *italian) const { return m_italian ? italian : english; }
 
 	bool m_italian;
 	scene_source const m_scene;
+	std::function<void (std::uint32_t *frame, int width, int height)> m_stage;
 	std::vector<system_tile> m_tiles;
 	std::vector<system_option> m_options;
 	std::vector<std::string> m_folders;         // where games go, told when there are none

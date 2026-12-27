@@ -3,6 +3,9 @@
 """Make the picture behind each system, and the title's icon.
 
     make_backgrounds.py <Edge or Chrome> [<work folder>]
+    make_backgrounds.py consoles
+
+The second only cuts the consoles out, for the 3D theme (consoles/).
 
 The consoles are photographs (photos/, with where each comes from and its
 licence in photos/info.json), cut out and put in a room of the system's colour.
@@ -304,7 +307,20 @@ def credits(info):
     return "\n".join(lines)
 
 
+def consoles():
+    (HERE / "consoles").mkdir(exist_ok=True)
+    for name, (_, _, photo) in CONSOLES.items():
+        thing = cut_out(photo)
+        thing.thumbnail((760, 600), Image.LANCZOS)
+        # nothing is left of colours nobody sees
+        clear = Image.new("RGBA", thing.size)
+        clear.paste(thing, mask=thing.getchannel("A").point(lambda v: 255 if v else 0))
+        clear.save(HERE / "consoles" / f"{name}.png", optimize=True)
+
+
 def main():
+    if sys.argv[1] == "consoles":
+        return consoles()
     browser = sys.argv[1]
     work = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else tempfile.mkdtemp()).resolve()
     work.mkdir(parents=True, exist_ok=True)

@@ -17,6 +17,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -48,6 +49,7 @@ struct system_info
 	unsigned emulator = 0;
 	std::string id;
 	std::string name;
+	std::string name_it;                // the same in Italian, when it is not the same
 	std::string label;                  // a short name
 	std::string maker;
 	std::string year;
@@ -80,6 +82,7 @@ struct library
 	std::vector<system_info> systems;
 	std::vector<library_game> games;
 	std::vector<std::string> problems;  // with the definition files
+	std::map<std::string, std::string> looked;  // the folders games were looked for in, there or not, and what was in them
 
 	bool belongs(library_game const &game, system_info const &system) const;
 
@@ -92,10 +95,15 @@ struct library
 void read_definition(library &out, std::string_view text, std::string const &name);
 
 // sorts the systems and tells which emulators are on the console
-void finish_definitions(library &out);
+void finish_definitions(library &out, bool italian);
 
 // finds the games; [mame] is the list tools/make_games.py writes
 void find_games(library &out, std::string_view mame, bool italian, std::atomic<bool> const &stop);
+
+// what is not in those folders as it was: nothing when it all is.  New files are
+// told with their size, so that one still being copied changes from one time to
+// the next; [gone] when a folder has nothing left, as with a drive taken away
+std::string find_changes(std::map<std::string, std::string> const &looked, bool &gone, std::atomic<bool> const &stop);
 
 // "Sonic (USA) (Rev A) [h1]" taken apart
 struct game_name

@@ -70,6 +70,13 @@ bool is_file(std::string const &path)
 }
 
 
+std::uint64_t file_size(std::string const &path)
+{
+	struct stat status;
+	return get_status(path, status) ? std::uint64_t(status.st_size) : 0;
+}
+
+
 std::vector<file_entry> list_folder(std::string const &path)
 {
 	std::vector<file_entry> entries;

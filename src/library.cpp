@@ -52,6 +52,25 @@ std::vector<std::string> expand(std::vector<std::string> const &folders)
 }
 
 
+// a folder's names, one a line; those of folders end with a slash
+std::string names_of(std::vector<file_entry> const &entries)
+{
+	std::string names;
+	for (file_entry const &entry : entries)
+		names.append(entry.name).append(entry.folder ? "/\n" : "\n");
+	return names;
+}
+
+
+// what is in a folder, remembered to tell when it changes
+std::vector<file_entry> look(library &out, std::string const &folder)
+{
+	std::vector<file_entry> entries = list_folder(folder);
+	out.looked[folder] = names_of(entries);
+	return entries;
+}
+
+
 std::string place_of(std::string const &path, bool italian)
 {
 	if (!path.compare(0, 8, "/mnt/usb"))
@@ -137,9 +156,9 @@ private:
 
 
 // a game's folder may hold nothing but its hard disk, next to the archive
-bool has_roms(std::string const &path)
+bool has_roms(library &out, std::string const &path)
 {
-	for (file_entry const &entry : list_folder(path))
+	for (file_entry const &entry : look(out, path))
 		if (!entry.folder && (file_extension(entry.name) != "chd"))
 			return true;
 	return false;
@@ -159,7 +178,7 @@ void add_mame(library &out, unsigned emulator, mame_list const &list, bool itali
 	std::vector<std::string> present(list.size());  // where, for each
 	for (std::string const &folder : expand(out.emulators[emulator].folders))
 	{
-		for (file_entry const &entry : list_folder(folder))
+		for (file_entry const &entry : look(out, folder))
 		{
 			std::string name = entry.name;
 			if (!entry.folder)
@@ -173,7 +192,7 @@ void add_mame(library &out, unsigned emulator, mame_list const &list, bool itali
 			if ((found == index.end()) || !present[found->second].empty())
 				continue;
 			// "genesis" is a system of MAME's, but also where others keep theirs
-			if (entry.folder && (system_folders.count(lower(name)) || !has_roms(folder + "/" + name)))
+			if (entry.folder && (system_folders.count(lower(name)) || !has_roms(out, folder + "/" + name)))
 				continue;
 			present[found->second] = folder;
 		}
@@ -244,7 +263,7 @@ public:
 				walk(folder, folder, -1, 0);
 		}
 		for (std::string const &folder : expand(m_info.shared))
-			for (file_entry const &entry : list_folder(folder))
+			for (file_entry const &entry : look(m_out, folder))
 				if (int const system = entry.folder ? named(entry.name) : -1; system >= 0)
 					walk(folder, folder + "/" + entry.name, system, 1);
 	}
@@ -315,7 +334,7 @@ private:
 		// PS5 titles are thousands of files, and none is a game of ours
 		if (is_folder(folder + "/sce_sys"))
 			return;
-		std::vector<file_entry> const entries = list_folder(folder);
+		std::vector<file_entry> const entries = look(m_out, folder);
 		if (seen(folder, entries))
 			return;
 
@@ -629,6 +648,7 @@ void read_definition(library &out, std::string_view text, std::string const &nam
 		system_info &system = systems.back();
 		if (key == "id") system.id = value;
 		else if (key == "name") system.name = value;
+		else if (key == "name_it") system.name_it = value;
 		else if (key == "label") system.label = value;
 		else if (key == "maker") system.maker = value;
 		else if (key == "year") system.year = value;
@@ -726,8 +746,11 @@ static void place_data(emulator_info &emulator)
 }
 
 
-void finish_definitions(library &out)
+void finish_definitions(library &out, bool italian)
 {
+	for (system_info &system : out.systems)
+		if (italian && !system.name_it.empty())
+			system.name = system.name_it;
 	std::stable_sort(out.systems.begin(), out.systems.end(), [] (system_info const &a, system_info const &b) { return a.order < b.order; });
 	for (emulator_info &emulator : out.emulators)
 		place_data(emulator);
@@ -739,6 +762,7 @@ void finish_definitions(library &out)
 void find_games(library &out, std::string_view mame, bool italian, std::atomic<bool> const &stop)
 {
 	out.games.clear();
+	out.looked.clear();
 	mame_list const list = read_mame(mame);
 	std::unordered_set<std::string> system_folders;
 	for (system_info const &system : out.systems)
@@ -751,6 +775,31 @@ void find_games(library &out, std::string_view mame, bool italian, std::atomic<b
 		else
 			finder(out, i, list, italian, stop).run();
 	}
+}
+
+
+std::string find_changes(std::map<std::string, std::string> const &looked, bool &gone, std::atomic<bool> const &stop)
+{
+	std::string changes;
+	gone = false;
+	for (auto const &[folder, before] : looked)
+	{
+		if (stop)
+			break;
+		std::vector<file_entry> const entries = list_folder(folder);
+		std::string const names = names_of(entries);
+		if (names == before)
+			continue;
+		gone = gone || names.empty();
+		changes.append(folder).append(":\n").append(names);
+		std::set<std::string_view> known;
+		for (std::string_view rest = before; !rest.empty(); rest.remove_prefix(rest.find('\n') + 1))
+			known.insert(rest.substr(0, rest.find('\n')));
+		for (file_entry const &entry : entries)
+			if (!entry.folder && !known.count(entry.name))
+				changes.append(std::to_string(file_size(folder + "/" + entry.name))).append("\n");
+	}
+	return changes;
 }
 
 

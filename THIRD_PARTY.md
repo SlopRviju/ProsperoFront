@@ -10,7 +10,7 @@ author, under its own licence.
 | --- | --- |
 | The sources in this repository, unless a file says otherwise | BSD-3-Clause |
 | **The compiled program (`eboot.bin`, `service.elf`)** | **GPL-3.0-or-later**, because of the SDK and of the title runtime |
-| Pictures of the consoles (`photos/`, `backgrounds/`) | see [CREDITS.txt](CREDITS.txt): public domain, CC BY 2.0 or CC BY-SA 3.0, one by one |
+| Pictures of the consoles (`photos/`, `backgrounds/`, `consoles/`) | see [CREDITS.txt](CREDITS.txt): public domain, CC BY 2.0 or CC BY-SA 3.0, one by one |
 
 The text of GPL-3.0 is in [LICENSE](LICENSE), that of BSD-3-Clause in `LICENSE-BSD-3-Clause.txt`. Every build has the
 licences of its parts in its `licenses/` folder.
@@ -27,6 +27,7 @@ submodule it names. The build script of ProsperoArcade downloads everything else
 | [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) by John Törnblom and contributors | compiler set-up, C and C++ libraries, system library stubs | v0.45 | GPL-3.0-or-later |
 | [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) by Mihawk-99, with ps5-native-app-boilerplate code by BlackBearReloaded | converter from ELF to a PS5 module, signer, generator of `libc.prx`; no Sony file is used | commit `f410e67a0241b3e8edcdbcd2a9b285dfc4a412ed` | GPL-3.0-or-later |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) | HTTPS | 3.6.8 | Apache-2.0 or GPL-2.0-or-later |
+| [FFmpeg](https://ffmpeg.org) by the FFmpeg developers: libavformat, libavcodec, libavutil, unmodified | videos of games | 8.1.4, built by `tools/build_ffmpeg.sh` without its GPL and non-free parts | LGPL-2.1-or-later |
 | libc++, libc++abi, libunwind ([LLVM](https://llvm.org)), from the SDK | C++ library | SDK v0.45 | Apache-2.0 with LLVM exception |
 | [Roboto](https://github.com/googlefonts/roboto), © Google | font | from MAME's sources | Apache-2.0 |
 | uismall, MAME's pixel font | font | from MAME's sources | CC0 |
@@ -40,10 +41,10 @@ submodule it names. The build script of ProsperoArcade downloads everything else
 
 ## Services used while running
 
-Pictures are downloaded one at a time for the selected game, and kept on the console. They belong to their authors and
+Pictures and videos are downloaded one at a time, for the selected game and those next to it, and kept on the console. They belong to their authors and
 publishers and are not part of this project.
 
-- [ArcadeDB](https://adb.arcadeitalia.net) by Motoschifo: arcade pictures and descriptions
+- [ArcadeDB](https://adb.arcadeitalia.net) by Motoschifo: arcade pictures, videos and descriptions
 - [libretro-thumbnails](https://github.com/libretro-thumbnails): console pictures
 - [ps2-covers](https://github.com/xlenore/ps2-covers) by xlenore: PlayStation 2 covers
 - [Resources](https://github.com/aldostools/Resources) for webMAN MOD and IRISMAN, by aldostools: PlayStation 3 covers

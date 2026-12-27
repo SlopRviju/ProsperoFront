@@ -4,26 +4,33 @@
 // disks, buttons are pressed, screens are written as .ppm.  README.md has how
 // to build it (tools/test_frontend.sh does).
 //
-//     test <empty folder> <frontend folder> <mame.tsv> <backgrounds> <screens folder>
+//     test <empty folder> <frontend folder> <mame.tsv> <backgrounds> [<screens folder or ""> [looks | rest]]
+//
+// looks: the themes alone; rest: everything else.  Neither: all of it.
 
 #include "app.h"
 #include "disc.h"
 #include "files.h"
 #include "image.h"
 #include "log.h"
+#include "stage.h"
+#include "video.h"
 #include "watch.h"
 
 #include <zlib.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <thread>
 
 bool make_chd(std::string const &path, std::string const &data, bool cd);
+std::string make_mp4(int frames);
 
 namespace {
 
@@ -69,6 +76,7 @@ std::vector<std::string> g_asked;
 std::mutex g_lock;
 std::string g_picture;
 bool g_offline = false;
+std::map<std::string, int> *g_hang_up = nullptr;      // when there is one, the first two answers to anything are none
 
 bool fetch(std::string const &url, std::size_t, std::atomic<bool> const &, int &status, std::string &data, std::string &error)
 {
@@ -79,13 +87,20 @@ bool fetch(std::string const &url, std::size_t, std::atomic<bool> const &, int &
 		error = "no network";
 		return false;
 	}
+	if (g_hang_up && ((*g_hang_up)[url]++ < 2))
+	{
+		error = "the server hung up";
+		return false;
+	}
 	status = 200;
 	if (url.ends_with("Named_Boxarts/Sonic%20The%20Hedgehog%20%28USA%2C%20Europe%29.png"))
 		data = g_picture;
 	else if (url.ends_with("Named_Boxarts/Tom%20_%20Jerry%20%28USA%29.png"))
 		data = "Sonic The Hedgehog (USA, Europe).png";
 	else if (url.find("query_mame") != std::string::npos)
-		data = "{\"result\":[{\"genre\":\"Labirinto\",\"players\":2,\"url_image_ingame\":\"https://adb.arcadeitalia.net/media/x.png\",\"url_image_title\":\"http://elsewhere/x.png\"}]}";
+		data = "{\"result\":[{\"genre\":\"Labirinto\",\"players\":2,\"url_image_ingame\":\"https://adb.arcadeitalia.net/media/x.png\",\"url_image_title\":\"http://elsewhere/x.png\",\"url_video_shortplay\":\"https://adb.arcadeitalia.net/media/x.mp4\"}]}";
+	else if (url.find("/media/x.mp4") != std::string::npos)
+		data = make_mp4(20);
 	else if (url.find("/media/x.png") != std::string::npos)
 		data = g_picture;
 	else if (url == "https://raw.githubusercontent.com/aldostools/Resources/main/COV/BLES00932.JPG")
@@ -548,14 +563,15 @@ void try_themes(std::string const &home, app_files const &files, std::string con
 
 	// every one that comes with the title is right
 	theme_list const list(home, files.themes);
-	check(list.names().size() == 4, "four themes come with the title");
+	check(list.names().size() == 5, "five themes come with the title");
 	for (auto const &[id, name] : list.names())
 	{
 		std::shared_ptr<theme const> const t = list.load(id);
-		check(t->problems.empty() && !t->icon.empty() && t->skin.accent, "theme " + id + ": " + name + (t->problems.empty() ? "" : ", " + t->problems.front()));
+		check(t->problems.empty() && (t->icon.empty() == (id == "3d")) && (t->skin.accent || t->stage), "theme " + id + ": " + name + (t->problems.empty() ? "" : ", " + t->problems.front()));
 	}
 
 	// picked in the options, one after the other, then none again
+	choose("");
 	{
 		player p(home, files, true, screens);
 		p.wait_scan();
@@ -654,6 +670,337 @@ void try_themes(std::string const &home, app_files const &files, std::string con
 	remove_file(settings);
 }
 
+// two emulators and some games
+void put_games()
+{
+	for (char const *title : { "PPSA99289", "PPSA99921" })
+		put(std::string("/user/app/") + title + "/eboot.bin");
+	std::string const md = "/data/genplus/roms/MegaDrive/";
+	for (char const *name : { "Sonic The Hedgehog (USA, Europe).md", "Tom & Jerry (USA).md", "Streets of Rage 2 (Japan) (Beta).gen", "Golden Axe (World) (Rev A).md", "Ecco the Dolphin (Europe).md",
+			"Comix Zone (USA).md", "Gunstar Heroes (Europe).md", "Phantasy Star IV (USA).md", "Shinobi III - Return of the Ninja Master (USA).md", "Vectorman (USA, Europe).md", "leggimi.txt", "._Hidden.md" })
+		put(md + name);
+	put("/data/genplus/roms/SegaCD/Sonic CD (Europe)/Sonic CD (Europe).cue", "FILE \"Sonic CD (Europe) (Track 1).bin\" BINARY\n");
+	put("/data/genplus/roms/SegaCD/Sonic CD (Europe)/Sonic CD (Europe) (Track 1).bin");
+	put("/data/genplus/roms/GameGear/Columns (World).zip", zip_with("Columns (World).gg"));
+	put("/data/genplus/roms/Loose (USA).zip", zip_with("Loose (USA).sms"));
+	put("/mnt/usb1/genplus/roms/MasterSystem/Alex Kidd in Miracle World (USA, Europe).sms");
+	put("/data/roms/pacman.zip", zip_with("pacman.6e"));
+	put("/data/mame/roms/kinst.zip", zip_with("x"));
+	put("/data/mame/roms/mslug.zip", zip_with("x"));
+	put("/data/mame/roms/neogeo.zip", zip_with("x"));
+	put("/data/mame/roms/sf2.zip", zip_with("x"));
+	put("/data/mame/roms/unknownset.zip", zip_with("x"));
+}
+
+
+void try_videos()
+{
+	std::printf("--- videos\n");
+	auto const wait =
+			[] (video_player &player, auto const &until)
+			{
+				for (int i = 0; i < 400; i++)
+				{
+					if (until(player.now()))
+						return true;
+					std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				}
+				return false;
+			};
+	auto const good = std::make_shared<std::string const>(make_mp4(12));
+	{
+		video_player player;
+		player.play("ours", good);
+		check(wait(player, [] (video_player::view const &v) { return bool(v.image); }), "a video is shown");
+		video_player::view const first = player.now();
+		check(first.image && (first.image->width == 64) && (first.image->height == 48) && (first.ratio > 1.3f) && (first.ratio < 1.4f), "in its own size");
+		// every picture is of one grey, lighter than the one before
+		std::uint32_t const level = first.image ? (first.image->pixels[0] & 255) : 0;
+		check(wait(player, [level] (video_player::view const &v) { return v.image && ((v.image->pixels[0] & 255) > level + 20); }), "it moves");
+		check(wait(player, [level] (video_player::view const &v) { return v.image && ((v.image->pixels[0] & 255) <= level + 5); }), "and starts again at the end");
+		player.play("nothing", nullptr);
+		check(!player.now().image, "until it is stopped");
+		player.play("not one", std::make_shared<std::string const>("not a video"));
+		check(wait(player, [] (video_player::view const &v) { return v.failed; }), "what is not a video is refused");
+		player.play("ours again", good);
+		check(wait(player, [] (video_player::view const &v) { return bool(v.image); }), "and the next one is shown");
+	}
+	{
+		// cut short or damaged: whatever is shown, nothing breaks
+		video_player player;
+		unsigned seed = 1;
+		for (int i = 0; i < 120; i++)
+		{
+			std::string data = *good;
+			if (i % 3 == 0)
+				data.resize(data.size() * unsigned(i + 1) / 121);
+			else
+				for (int k = 0; k < 6; k++)
+				{
+					seed = seed * 1103515245U + 12345U;
+					data[(seed >> 8) % ((i % 3 == 1) ? 900 : data.size())] = char(seed >> 20);
+				}
+			player.play("damaged", std::make_shared<std::string const>(std::move(data)));
+			std::this_thread::sleep_for(std::chrono::milliseconds(8));
+			player.now();
+		}
+		player.play("ours", good);
+		check(wait(player, [] (video_player::view const &v) { return bool(v.image); }), "120 damaged videos do no harm");
+	}
+}
+
+
+// a photograph of a cabinet: dark, with a waist, on black; [whole] ends in a
+// corner, the others where the photograph does
+front_image cabinet_photo(bool whole)
+{
+	front_image photo;
+	photo.width = 300;
+	photo.height = whole ? 560 : 480;
+	photo.pixels.assign(std::size_t(photo.width) * photo.height, 0xff000000U);
+	for (int y = 20; y < photo.height - (whole ? 10 : 0); y++)
+	{
+		int const in = ((y > 100) && (y < 220)) ? 14 : 0, up = whole ? std::max(y - 460, 0) : 0;
+		for (int x = 50 + in + up; x < 250 - in - up; x++)
+			// a part as black as what is around it
+			photo.pixels[std::size_t(y) * photo.width + x] = ((x > 238) && (y > 300) && (y < 312)) ? 0xff000000U : (y < 90) ? 0xff30c0f0U : 0xff484040U;
+	}
+	return photo;
+}
+
+
+void try_cabinets()
+{
+	std::printf("--- cabinets\n");
+	auto const wide_at =
+			[] (front_image const &image, int y)
+			{
+				int count = 0;
+				for (int x = 0; x < image.width; x++)
+					count += (image.pixels[std::size_t(y) * image.width + x] >> 24) > 200;
+				return count;
+			};
+	auto const whole = cut_cabinet(cabinet_photo(true)), part = cut_cabinet(cabinet_photo(false));
+	check(whole && part, "cut out of their photographs");
+	if (!whole || !part)
+		return;
+	check(std::abs(whole->height - 530) < 12, "a whole one stays as it is");
+	check(wide_at(*whole, whole->height - 4) < 60, "with its corner at the bottom");
+	check((part->height > 500) && (part->height < 460 * 1.33), "one without its feet gets them: " + std::to_string(part->height));
+	check(wide_at(*part, part->height - 6) > 170, "as wide as it was");
+	check(wide_at(*part, 286) > 185, "a dent in the dark is filled");
+	check(wide_at(*part, 140) < 180, "its waist is not");
+
+	// one that nobody photographed gets what there is of its game: two monitors
+	// side by side, with a red name in each
+	auto const title = std::make_shared<front_image>();
+	title->width = 1280;
+	title->height = 248;
+	title->pixels.assign(std::size_t(title->width) * title->height, 0xff000000U);
+	for (int y = 60; y < 120; y++)
+		for (int x = 0; x < title->width; x++)
+			if ((x % 640 > 160) && (x % 640 < 480))
+				title->pixels[std::size_t(y) * title->width + x] = 0xff2020ffU;
+	auto const leaflet = std::make_shared<front_image>();
+	leaflet->width = 300;
+	leaflet->height = 420;
+	leaflet->pixels.assign(300 * 420, 0xff20d040U);
+	front_image square;
+	square.width = square.height = 64;
+	square.pixels.assign(64 * 64, 0xff404040U);
+	cabinet_parts parts;
+	parts.screen = parts.logo = title;
+	parts.flyer = leaflet;
+	parts.side = parts.side_back = std::make_shared<texture>(square);
+	auto const ours = make_cabinet(parts, "A game");
+	check(ours && ours->front && (ours->front->width() < 640) && (std::abs(ours->front->ratio() - 3.55f * (640 / 248.0f) / (4 / 3.0f)) < 0.4f), "the name of the game is cut out of its title screen");
+	texture::level const &name = ours->front->at(0);
+	check((name.pixels[std::size_t(name.height / 2) * name.width + name.width / 2] & 255) > 200, "and is in the middle of the marquee");
+	check(ours->back->width() == 640, "one of its two monitors is on the cabinet");
+	check(ours->side && (((ours->side->at(0).pixels[32 * 64 + 32] >> 8) & 255) > 180), "its leaflet is on the sides");
+	check(make_cabinet({ }, "Nothing") && !make_cabinet({ }, "Nothing")->side, "one of which nothing is known stands all the same");
+
+	// a better one that is on its way is not put aside
+	workshop shop;
+	std::atomic<bool> go{ false };
+	auto const picture = cabinet_photo(true);
+	shop.get("x", 0, [] () { return make_cabinet({ }, "x"); });
+	shop.get("x", 1, [&go, &picture] () { while (!go) std::this_thread::yield(); return make_photo(picture); });
+	check(shop.busy("x") && !shop.busy("y"), "it is known that more is being made");
+	go = true;
+	for (int i = 0; (i < 400) && shop.busy("x"); i++)
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+	std::shared_ptr<model const> const made = shop.get("x", 0, nullptr);
+	check(!shop.busy("x") && made && (made->what == model::kind::PHOTO), "and then it is there");
+}
+
+
+// a server that hangs up now and then, and what was put down as missing
+void try_network(std::string const &home)
+{
+	std::printf("--- a bad connection\n");
+	std::map<std::string, int> tries;
+	{
+		std::lock_guard<std::mutex> guard(g_lock);
+		g_hang_up = &tries;
+	}
+	{
+		std::string const media = home + "/media/mame/";
+		front_game game;
+		game.rom = game.file = "shaky";
+		game.art = "mame";
+		put(media + "snap/shaky.png", "");
+		put(media + "info/shaky_en.json", "<html>busy</html>");
+		pictures source(home, false, &fetch);
+		auto const until =
+				[&source, &game] (front_shot shot, auto const &done)
+				{
+					for (int i = 0; i < 1600; i++)
+					{
+						front_card const card = source.get(game, shot, 64, 64);
+						source.end_frame();
+						if (done(card))
+							return true;
+						std::this_thread::sleep_for(std::chrono::milliseconds(5));
+					}
+					return false;
+				};
+		check(until(front_shot::INGAME, [] (front_card const &c) { return bool(c.image); }), "a picture arrives at the third attempt");
+		std::string kept;
+		check(read_file(media + "snap/shaky.png", kept) && (kept.size() > 100), "in place of the empty file of before");
+		check(until(front_shot::CABINET, [] (front_card const &c) { return c.state == front_card::picture::MISSING; }), "what the server does not have is missing");
+		check(read_file(media + "cabinet/shaky.png", kept) && (kept == "-"), "and is not asked for again");
+
+		// a neighbour's video, ahead of time
+		front_game beside = game;
+		beside.rom = beside.file = "beside";
+		for (int i = 0; (i < 1600) && !is_file(media + "video/beside.mp4"); i++)
+		{
+			source.expect_video(beside);
+			source.end_frame();
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		check(read_file(media + "video/beside.mp4", kept) && (kept == make_mp4(20)), "the next game's video is there before it is needed");
+	}
+	std::lock_guard<std::mutex> guard(g_lock);
+	g_hang_up = nullptr;
+}
+
+
+void try_stage(std::string const &home, app_files const &files, std::string const &screens)
+{
+	std::printf("--- the 3D theme\n");
+	std::string const settings = home + "/settings.txt", md = home + "/media/megadrive/", mame = home + "/media/mame/";
+	put(settings, "download=1\nicon=0\ntheme=3d\n");
+	std::string const mine = make_mp4(16);
+	put(md + "video/Sonic The Hedgehog (USA, Europe).mp4", mine);
+	{
+		player p(home, files, false, screens);
+		if (p.front.scene())
+			p.front.scene()->hold(true);
+		p.wait_scan();
+		p.go("megadrive");
+		p.save("49_3d_english");
+	}
+	{
+		player p(home, files, true, screens);
+		check(p.front.scene(), "there is a stage");
+		if (!p.front.scene())
+			return;
+		p.front.scene()->hold(true);
+		p.save("50_3d_searching");
+		p.wait_scan();
+		p.go("megadrive");
+		p.save("51_3d_system");
+		p.go("arcade");
+		p.save("52_3d_arcade");
+		p.go("@all");
+		p.save("53_3d_all");
+		check(p.go("@recent"), "played lately, in 3D");
+		p.save("54_3d_recent");
+
+		p.go("megadrive");
+		p.press(front_ui::CROSS);
+		check(p.front.in_games() && p.pick("Sonic The Hedgehog"), "a list in 3D");
+		{
+			// put in order beforehand or while it opens, it is the same
+			auto const all = [&p] () { std::string names; for (unsigned i = 0; i < p.front.games().listed(); i++) names += p.front.games().listed(i).key() + "\n"; return names; };
+			std::string const slowly = all();
+			p.press(front_ui::CIRCLE);
+			for (int i = 0; i < 60; i++)
+				p.front.update(0, p.now += 16);
+			p.press(front_ui::CROSS);
+			check(!slowly.empty() && (all() == slowly) && p.front.games().selected() && (p.front.games().selected()->title.find("Sonic The Hedgehog") == 0), "opened again, the same list at the same game");
+			p.press(front_ui::CIRCLE);
+			p.press(front_ui::RIGHT);
+			p.press(front_ui::LEFT);
+			p.press(front_ui::CROSS);
+			check(all() == slowly, "and in a hurry too");
+		}
+		p.save("55_3d_list");
+		check(p.front.scene()->playing(), "the user's own video is on the wall");
+		p.press(front_ui::SQUARE);
+		check(p.front.games().turned(), "SQUARE turns the box");
+		p.save("56_3d_back");
+		p.press(front_ui::DOWN);
+		check(!p.front.games().turned(), "the next one faces us");
+		p.save("57_3d_next");
+		check(!p.front.scene()->playing(), "and has no video");
+		p.press(front_ui::LEFT);
+		p.save("58_3d_filters");
+		p.press(front_ui::CIRCLE);
+		p.press(front_ui::TRIANGLE);
+		p.save("59_3d_search");
+		p.press(front_ui::CIRCLE);
+
+		p.pick("Sonic The Hedgehog");
+		p.last = app::action::NONE;
+		p.press(front_ui::CROSS);
+		check(p.last == app::action::NONE, "a game does not start at once");
+		p.save("60_3d_start");
+		for (int i = 0; (i < 200) && (p.last == app::action::NONE); i++)
+			p.last = p.front.update(0, p.now += 16);
+		check((p.last == app::action::NONE) || (p.last == app::action::LAUNCH), "the flight ends");
+		check(!p.front.launch().title.empty() && (p.front.launch().title == "PPSA99921"), "with the game starting");
+	}
+	{
+		// ArcadeDB's, downloaded once and kept
+		remove_file(mame + "info/sf2_it.json");
+		player p(home, files, true, screens);
+		p.wait_scan();
+		p.front.scene()->hold(true);
+		p.go("cps");
+		p.press(front_ui::CROSS);
+		std::string kept;
+		for (int i = 0; (i < 12) && !p.front.scene()->playing(); i++)
+			p.save("61_3d_arcade_video");
+		check(p.front.scene()->playing(), "an arcade game's video is downloaded and played");
+		check(read_file(mame + "video/sf2.mp4", kept) && (kept == make_mp4(20)), "and kept");
+		p.press(front_ui::SQUARE);
+		check(!p.front.games().turned(), "a cabinet is not a box");
+		p.press(front_ui::CIRCLE);
+
+		// without videos, and back to a theme without a stage
+		p.press(front_ui::OPTIONS);
+		p.press(front_ui::DOWN, 5);
+		p.save("62_3d_options");
+		p.press(front_ui::CROSS);
+		std::string text;
+		check(read_file(settings, text) && (text.find("videos=0") != std::string::npos), "videos can be turned off");
+		p.press(front_ui::UP, 2);
+		p.press(front_ui::RIGHT);
+		check(!p.front.scene(), "the next theme has no stage");
+		p.save("63_after_3d");
+		p.press(front_ui::LEFT);
+		check(p.front.scene(), "and the one before has");
+		p.press(front_ui::CIRCLE);
+		p.press(front_ui::CROSS);
+		p.save("64_3d_no_video");
+		check(!p.front.scene()->playing(), "no video when they are off");
+	}
+	remove_file(settings);
+}
+
 } // anonymous namespace
 
 int main(int argc, char *argv[])
@@ -670,6 +1017,8 @@ int main(int argc, char *argv[])
 	for (file_entry const &entry : list_folder(backgrounds))
 		if ((file_extension(entry.name) == "jpg") || (file_extension(entry.name) == "png"))
 			read_file(backgrounds + "/" + entry.name, files.backgrounds[file_stem(entry.name)]);
+	for (file_entry const &entry : list_folder(source + "/consoles"))
+		read_file(source + "/consoles/" + entry.name, files.consoles[file_stem(entry.name)]);
 	files.mame = slurp(argv[3]);
 	files.icon = slurp(source + "/sce_sys/icon0.png");
 	for (file_entry const &folder : list_folder(source + "/themes"))
@@ -678,12 +1027,60 @@ int main(int argc, char *argv[])
 	g_picture = slurp(source + "/sce_sys/icon0.png");
 	check((files.emulators.size() == 9) && !files.mame.empty() && !g_picture.empty(), "the title's files are there");
 
-	try_names();
-	try_watch();
+	for (bool const italian : { false, true })
+	{
+		library names;
+		for (auto const &[name, text] : files.emulators)
+			read_definition(names, text, name);
+		finish_definitions(names, italian);
+		auto const is = [&names] (std::string const &id, std::string const &name) { return std::any_of(names.systems.begin(), names.systems.end(), [&] (system_info const &s) { return (s.id == id) && (s.name == name); }); };
+		check(is("lcd", italian ? "Portatili LCD" : "LCD handhelds") && is("mamehome", italian ? "Console e computer" : "Consoles and computers") && is("megadrive", "Mega Drive / Genesis"),
+				italian ? "the names of the systems in Italian" : "the names of the systems in English");
+	}
+
+	std::string const part = (argc > 6) ? argv[6] : "";
+	if (part != "looks")
+	{
+		try_names();
+		try_watch();
+	}
+	if (part != "rest")
+	{
+		try_videos();
+		try_cabinets();
+	}
 
 	g_files_root = root;
 	std::string const home = "/data/prosperofront";
+	if (part == "looks")
+	{
+		put_games();
+		{
+			player p(home, files, true, "");
+			check(p.front.scene(), "the first time, it is in 3D");
+			p.wait_scan();
+			p.go("arcade");
+			p.press(front_ui::CROSS);
+			p.press(front_ui::CROSS);
+			p.press(0, 60);                 // the picture flies away first
+			p.press(front_ui::CIRCLE);
+			p.go("megadrive");
+			p.press(front_ui::CROSS);
+			p.pick("Sonic The Hedgehog");
+			p.last = app::action::NONE;
+			p.press(front_ui::CROSS);
+			for (int i = 0; (i < 200) && (p.last != app::action::LAUNCH); i++)
+				p.last = p.front.update(0, p.now += 16);
+			check(p.last == app::action::LAUNCH, "something was played");
+		}
+		try_themes(home, files, screens);
+		try_stage(home, files, screens);
+		try_network(home);
+		std::printf("%d failed\n", g_failed);
+		return g_failed != 0;
+	}
 
+	put(home + "/settings.txt", "theme=\n");  // these are about the flat screens
 	std::printf("--- nothing on the console\n");
 	{
 		player p(home, files, true, screens);
@@ -706,23 +1103,8 @@ int main(int argc, char *argv[])
 	}
 
 	std::printf("--- two emulators and some games\n");
-	for (char const *title : { "PPSA99289", "PPSA99921" })
-		put(std::string("/user/app/") + title + "/eboot.bin");
 	std::string const md = "/data/genplus/roms/MegaDrive/";
-	for (char const *name : { "Sonic The Hedgehog (USA, Europe).md", "Tom & Jerry (USA).md", "Streets of Rage 2 (Japan) (Beta).gen", "Golden Axe (World) (Rev A).md", "Ecco the Dolphin (Europe).md",
-			"Comix Zone (USA).md", "Gunstar Heroes (Europe).md", "Phantasy Star IV (USA).md", "Shinobi III - Return of the Ninja Master (USA).md", "Vectorman (USA, Europe).md", "leggimi.txt", "._Hidden.md" })
-		put(md + name);
-	put("/data/genplus/roms/SegaCD/Sonic CD (Europe)/Sonic CD (Europe).cue", "FILE \"Sonic CD (Europe) (Track 1).bin\" BINARY\n");
-	put("/data/genplus/roms/SegaCD/Sonic CD (Europe)/Sonic CD (Europe) (Track 1).bin");
-	put("/data/genplus/roms/GameGear/Columns (World).zip", zip_with("Columns (World).gg"));
-	put("/data/genplus/roms/Loose (USA).zip", zip_with("Loose (USA).sms"));
-	put("/mnt/usb1/genplus/roms/MasterSystem/Alex Kidd in Miracle World (USA, Europe).sms");
-	put("/data/roms/pacman.zip", zip_with("pacman.6e"));
-	put("/data/mame/roms/kinst.zip", zip_with("x"));
-	put("/data/mame/roms/mslug.zip", zip_with("x"));
-	put("/data/mame/roms/neogeo.zip", zip_with("x"));
-	put("/data/mame/roms/sf2.zip", zip_with("x"));
-	put("/data/mame/roms/unknownset.zip", zip_with("x"));
+	put_games();
 	{
 		auto const start = std::chrono::steady_clock::now();
 		player p(home, files, true, screens);
@@ -784,6 +1166,88 @@ int main(int argc, char *argv[])
 		p.save("13_launching");
 	}
 
+	std::printf("--- games copied while it is open\n");
+	std::string state;
+	read_file(home + "/state.txt", state);
+	{
+		player p(home, files, true, screens);
+		p.front.watch_every(40);
+		p.wait_scan();
+		auto const wait =
+				[&p] (auto const &until, int most = 200)
+				{
+					for (int i = 0; (i < most) && !until(); i++)
+					{
+						std::this_thread::sleep_for(std::chrono::milliseconds(10));
+						p.idle();
+					}
+					return until();
+				};
+		auto const games = [&p] (char const *id) { system_tile const *const tile = p.go(id) ? p.front.systems().selected() : nullptr; return tile ? tile->games : 0; };
+		auto const there = [&p] (std::string const &key) { return std::any_of(p.front.found().games.begin(), p.front.found().games.end(), [&key] (library_game const &entry) { return (entry.game.roms == front_roms::PRESENT) && ((entry.game.rom == key) || (entry.path == key)); }); };
+		check((games("arcade") == 4) && !there("vr"), "four arcade games");
+		p.press(front_ui::CROSS);
+		p.pick("Pac-Man (Midway)");
+		library const *const old = &p.front.found();
+		check(!wait([&] { return &p.front.found() != old; }, 40), "nothing new, nothing read again");
+		put("/mnt/usb0/roms/vr.zip", zip_with("x"));
+		check(wait([&] { return there("vr"); }), "Virtua Racing, on a drive that had no games, is found");
+		check(p.front.in_games() && p.front.games().selected() && (p.front.games().selected()->rom == "pacman"), "the list stays open, on the same game");
+		check(p.pick("Virtua Racing"), "and has it");
+		p.save("16_new_game");
+
+		// neither while a name is being written, nor with a key held
+		p.press(front_ui::TRIANGLE);
+		put("/data/roms/galaga.zip", zip_with("x"));
+		check(!wait([&] { return there("galaga"); }, 60), "nothing changes while searching");
+		p.press(front_ui::CIRCLE);
+		check(!there("galaga") && p.pick("Virtua Racing"), "nor while a game is being chosen");
+		check(wait([&] { return there("galaga"); }), "it does afterwards");
+		check(p.front.games().selected() && (p.front.games().selected()->rom == "vr"), "still on the same game");
+
+		// a file that goes on growing
+		std::string const slow = "/data/genplus/roms/Slow (USA).zip", whole = zip_with("Slow (USA).sms");
+		std::string const real = g_files_root + slow;
+		for (int i = 0; i < 12; i++)
+		{
+			std::ofstream(real, std::ios::binary | std::ios::app) << std::string(1, whole[i]);
+			std::this_thread::sleep_for(std::chrono::milliseconds(25));
+			p.idle(40);
+		}
+		check(!there(slow), "not while it is being copied");
+		std::ofstream(real, std::ios::binary | std::ios::app) << whole.substr(12);
+		check(wait([&] { return there(slow); }), "but when it is whole");
+
+		// a folder with a game's name, filled later
+		make_folder("/data/roms/kinst2");
+		wait([] { return false; }, 40);
+		put("/data/roms/kinst2/a.u98");
+		check(wait([&] { return there("kinst2"); }), "a folder filled after it was made");
+
+		// what goes away, with the list of it open
+		p.press(front_ui::CIRCLE);
+		check(p.go("neogeo"), "Neo Geo is there");
+		p.press(front_ui::CROSS);
+		check(p.front.in_games(), "open");
+		remove_file("/data/mame/roms/mslug.zip");
+		check(wait([&] { return !there("mslug"); }) && !p.front.in_games() && !p.go("neogeo"), "its last game goes: back to the systems, without it");
+		p.save("16_systems");
+
+		// looking for them by hand meanwhile
+		put("/data/roms/dkong.zip", zip_with("x"));
+		p.press(front_ui::OPTIONS);
+		p.press(front_ui::DOWN, 5);
+		p.press(front_ui::CROSS);
+		p.wait_scan();
+		check(there("dkong"), "by hand it is at once");
+		put("/data/mame/roms/mslug.zip", zip_with("x"));
+		check(wait([&] { return there("mslug"); }), "and goes on by itself");
+		for (char const *path : { "/mnt/usb0/roms/vr.zip", "/data/roms/galaga.zip", "/data/genplus/roms/Slow (USA).zip", "/data/roms/kinst2/a.u98", "/data/roms/dkong.zip" })
+			remove_file(path);
+		check(wait([&] { return !there("vr") && !there("galaga") && !there("kinst2"); }, 400), "all as before");
+	}
+	put(home + "/state.txt", state);
+
 	std::printf("--- back from the game\n");
 	{
 		player p(home, files, true, screens);
@@ -808,7 +1272,7 @@ int main(int argc, char *argv[])
 		std::string const ini = "/data/mame/mame.ini";
 		std::string settings;
 		p.press(front_ui::RIGHT);
-		check(!p.front.games().browsing() && (p.front.games().settings().size() == 2) && (p.front.games().settings()[0].value == 1), "right opens the video settings, 4K without a mame.ini");
+		check(!p.front.games().browsing() && (p.front.games().settings().size() == 4) && (p.front.games().settings()[0].value == 1), "right opens the video settings, 4K without a mame.ini");
 		p.press(front_ui::CIRCLE);
 		check(p.front.games().browsing() && !is_file(ini), "just looking writes nothing");
 		p.press(front_ui::RIGHT);
@@ -816,8 +1280,14 @@ int main(int argc, char *argv[])
 		p.press(front_ui::DOWN);
 		p.press(front_ui::RIGHT);
 		p.save("16_video");
+		p.press(front_ui::DOWN);
+		p.press(front_ui::RIGHT);
+		p.press(front_ui::RIGHT);
+		p.press(front_ui::DOWN);
+		p.press(front_ui::RIGHT);
+		p.save("16_video_bezel");
 		p.press(front_ui::CIRCLE);
-		check(read_file(ini, settings) && (settings == "ps5_resolution            1080p\nps5_filter                smooth\n"), "what is chosen goes in mame.ini");
+		check(read_file(ini, settings) && (settings == "ps5_resolution            1080p\nps5_filter                smooth\nps5_tube                  curved\nps5_bezel                 1\n"), "what is chosen goes in mame.ini");
 		p.press(front_ui::CIRCLE);
 		put(ini, "# mine\nskip_gameinfo 1\nps5_resolution 4k\nps5_filter rounded\n");     // changed in a game
 		p.go("arcade");
@@ -826,7 +1296,7 @@ int main(int argc, char *argv[])
 		p.press(front_ui::RIGHT);
 		p.press(front_ui::LEFT);
 		p.press(front_ui::CIRCLE);
-		check(read_file(ini, settings) && (settings == "# mine\nskip_gameinfo 1\nps5_resolution            1080p\nps5_filter                rounded\n"), "the rest of mame.ini stays as it is");
+		check(read_file(ini, settings) && (settings == "# mine\nskip_gameinfo 1\nps5_resolution            1080p\nps5_filter                rounded\nps5_tube                  off\nps5_bezel                 0\n"), "the rest of mame.ini stays as it is");
 		p.press(front_ui::CIRCLE);
 		p.go("megadrive");
 		p.press(front_ui::CROSS);
@@ -910,7 +1380,11 @@ int main(int argc, char *argv[])
 		check(p.last == app::action::EXIT, "quits");
 	}
 
-	try_themes(home, files, screens);
+	if (part != "rest")
+	{
+		try_themes(home, files, screens);
+		try_stage(home, files, screens);
+	}
 	try_ps3(home, files, screens);
 	try_discs();
 	std::printf("--- PlayStation 2\n");
